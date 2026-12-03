@@ -5,7 +5,8 @@ docs/superpowers/
 .claude/*
 !.claude/skills/
 
-# Python bytecode from running the sample scripts or their tests
+# Local Python tools and bytecode
+.venv/
 __pycache__/
 *.py[cod]
 

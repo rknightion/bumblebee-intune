@@ -42,6 +42,7 @@ Usage:
     ./.venv/bin/python deploy/deploy_bumblebee_pppc.py --status
     ./.venv/bin/python deploy/deploy_bumblebee_pppc.py --delete
 """
+
 from __future__ import annotations
 
 import base64
@@ -96,16 +97,17 @@ def derive_cdhash(version, expect_sha, base_url):
             fh.write(r.read())
         actual = hashlib.sha256(open(tgz, "rb").read()).hexdigest()
         if actual != expect_sha:
-            sys.exit(f"SHA256 mismatch: expected {expect_sha}, got {actual}. "
-                     "Refusing to derive a code requirement from an unverified binary.")
+            sys.exit(
+                f"SHA256 mismatch: expected {expect_sha}, got {actual}. "
+                "Refusing to derive a code requirement from an unverified binary."
+            )
         print(f"SHA256 verified ({actual[:16]}...)")
         with tarfile.open(tgz) as tf:
             tf.extract("bumblebee", path=tmp, filter="data")
         binary = os.path.join(tmp, "bumblebee")
-        out = subprocess.run(["codesign", "-d", "-r-", binary],
-                             capture_output=True, text=True)
+        out = subprocess.run(["codesign", "-d", "-r-", binary], capture_output=True, text=True)
         blob = out.stdout + out.stderr
-        m = re.search(r'designated =>\s*(.+)', blob)
+        m = re.search(r"designated =>\s*(.+)", blob)
         if not m:
             sys.exit(f"could not read a designated requirement from the binary:\n{blob.strip()}")
         req = m.group(1).strip()
@@ -139,23 +141,26 @@ def mobileconfig_b64(code_req, version):
             "A root LaunchDaemon still needs FDA for TCC-protected paths; without this the "
             "scan silently skips them. The code requirement is a cdhash and is therefore "
             "version-specific - re-run deploy_bumblebee_pppc.py whenever BUMBLEBEE_VERSION "
-            "changes."),
+            "changes."
+        ),
         "PayloadOrganization": "Example Org",
         "PayloadEnabled": True,
-        "PayloadContent": [{
-            "PayloadType": "com.apple.TCC.configuration-profile-policy",
-            "PayloadVersion": 1,
-            "PayloadIdentifier": "com.example.bumblebee.pppc",
-            "PayloadUUID": TCC_UUID,
-            "PayloadEnabled": True,
-            "PayloadDisplayName": "Privacy Preferences Policy Control",
-            "PayloadOrganization": "Example Org",
-            "Services": {
-                # Full Disk Access. SystemPolicyAllFiles is the only service
-                # needed: the walker is read-only and never drives the GUI.
-                "SystemPolicyAllFiles": [app_entry(code_req)],
-            },
-        }],
+        "PayloadContent": [
+            {
+                "PayloadType": "com.apple.TCC.configuration-profile-policy",
+                "PayloadVersion": 1,
+                "PayloadIdentifier": "com.example.bumblebee.pppc",
+                "PayloadUUID": TCC_UUID,
+                "PayloadEnabled": True,
+                "PayloadDisplayName": "Privacy Preferences Policy Control",
+                "PayloadOrganization": "Example Org",
+                "Services": {
+                    # Full Disk Access. SystemPolicyAllFiles is the only service
+                    # needed: the walker is read-only and never drives the GUI.
+                    "SystemPolicyAllFiles": [app_entry(code_req)],
+                },
+            }
+        ],
     }
     return base64.b64encode(plistlib.dumps(profile)).decode()
 
@@ -166,8 +171,10 @@ def find(g):
 
 
 def assign_all_devices(g, pid):
-    g.post(f"deviceManagement/deviceConfigurations/{pid}/assign",
-           {"assignments": [{"target": dict(ALL_DEVICES)}]})
+    g.post(
+        f"deviceManagement/deviceConfigurations/{pid}/assign",
+        {"assignments": [{"target": dict(ALL_DEVICES)}]},
+    )
     print("ASSIGNED -> All Devices")
 
 
@@ -178,34 +185,42 @@ def create(g):
     print(f"derived code requirement: {code_req}")
     payload = mobileconfig_b64(code_req, version)
 
-    desc = (f"Grants Full Disk Access to bumblebee v{version} at {STAGED_PATH} so the root "
-            "LaunchDaemons can read TCC-protected paths. Code requirement is a cdhash and is "
-            "VERSION-SPECIFIC: re-run deploy/deploy_bumblebee_pppc.py after any "
-            "BUMBLEBEE_VERSION bump or FDA is silently lost. Verify with the `fda` field on "
-            "bumblebee's catalog_health records in Loki.")
+    desc = (
+        f"Grants Full Disk Access to bumblebee v{version} at {STAGED_PATH} so the root "
+        "LaunchDaemons can read TCC-protected paths. Code requirement is a cdhash and is "
+        "VERSION-SPECIFIC: re-run deploy/deploy_bumblebee_pppc.py after any "
+        "BUMBLEBEE_VERSION bump or FDA is silently lost. Verify with the `fda` field on "
+        "bumblebee's catalog_health records in Loki."
+    )
 
     existing = find(g)
     if existing:
         pid = existing[0]["id"]
-        g.patch(f"deviceManagement/deviceConfigurations/{pid}", {
-            "@odata.type": "#microsoft.graph.macOSCustomConfiguration",
-            "displayName": DISPLAY_NAME,
-            "description": desc,
-            "payloadName": "Example Org - Bumblebee Full Disk Access PPPC",
-            "payloadFileName": "bumblebee-pppc.mobileconfig",
-            "payload": payload,
-        })
+        g.patch(
+            f"deviceManagement/deviceConfigurations/{pid}",
+            {
+                "@odata.type": "#microsoft.graph.macOSCustomConfiguration",
+                "displayName": DISPLAY_NAME,
+                "description": desc,
+                "payloadName": "Example Org - Bumblebee Full Disk Access PPPC",
+                "payloadFileName": "bumblebee-pppc.mobileconfig",
+                "payload": payload,
+            },
+        )
         print(f"PATCHed existing profile id={pid}")
     else:
-        prof = g.post("deviceManagement/deviceConfigurations", {
-            "@odata.type": "#microsoft.graph.macOSCustomConfiguration",
-            "displayName": DISPLAY_NAME,
-            "description": desc,
-            "deploymentChannel": "deviceChannel",
-            "payloadName": "Example Org - Bumblebee Full Disk Access PPPC",
-            "payloadFileName": "bumblebee-pppc.mobileconfig",
-            "payload": payload,
-        })
+        prof = g.post(
+            "deviceManagement/deviceConfigurations",
+            {
+                "@odata.type": "#microsoft.graph.macOSCustomConfiguration",
+                "displayName": DISPLAY_NAME,
+                "description": desc,
+                "deploymentChannel": "deviceChannel",
+                "payloadName": "Example Org - Bumblebee Full Disk Access PPPC",
+                "payloadFileName": "bumblebee-pppc.mobileconfig",
+                "payload": payload,
+            },
+        )
         pid = prof["id"]
         print(f"CREATED profile id={pid}")
     assign_all_devices(g, pid)
@@ -240,7 +255,7 @@ def status(g):
         print(f"  could not decode stored payload: {exc}")
     for a in g.get(f"deviceManagement/deviceConfigurations/{pid}/assignments"):
         t = a.get("target", {})
-        print(f"  assigned -> {t.get('@odata.type','').split('.')[-1]}")
+        print(f"  assigned -> {t.get('@odata.type', '').split('.')[-1]}")
 
 
 def delete(g):

@@ -65,11 +65,20 @@ DS = "grafanacloud-logs"
 # Verify against live data before editing:
 #   gcx --context <your-gcx-context> logs query 'sum by (source_type) (count_over_time(
 #     {source="bumblebee", record_type="package"} | json source_type="source_type" [1h]))'
-DECLARED_ONLY = "|".join([
-    "npm-lockfile", "pnpm-lockfile", "yarn-lockfile", "bun-lockfile",
-    "rubygems-gemfile-lock", "composer-lock", "go-mod", "go-sum", "skill-lock",
-    "mcp-config",
-])
+DECLARED_ONLY = "|".join(
+    [
+        "npm-lockfile",
+        "pnpm-lockfile",
+        "yarn-lockfile",
+        "bun-lockfile",
+        "rubygems-gemfile-lock",
+        "composer-lock",
+        "go-mod",
+        "go-sum",
+        "skill-lock",
+        "mcp-config",
+    ]
+)
 
 # Always-on hosts that must never go quiet, for the BumblebeeHostSilent rule. Supply
 # their endpoint.device_id values (as they appear in the scan_summary JSON) in the
@@ -79,13 +88,16 @@ DECLARED_ONLY = "|".join([
 # are legitimately switched off and would page. Find ids with:
 #   gcx --context <your-gcx-context> logs query 'sum by (host, did) (count_over_time(
 #     {source="bumblebee", record_type="scan_summary"} | json did="endpoint.device_id" [14d]))'
-SERVER_DEVICE_IDS = [d.strip() for d in os.environ.get("BUMBLEBEE_SERVER_DEVICE_IDS", "").split(",")
-                     if d.strip()]
+SERVER_DEVICE_IDS = [
+    d.strip() for d in os.environ.get("BUMBLEBEE_SERVER_DEVICE_IDS", "").split(",") if d.strip()
+]
 SERVER_DEVICE_RE = "|".join(SERVER_DEVICE_IDS)
 HOST_SILENT_JSON = '| json device_id="endpoint.device_id", hostname="endpoint.hostname" '
 
-FINDING_FIELDS = ('| json ecosystem="ecosystem", package_name="package_name", version="version", '
-                  'catalog_id="catalog_id", root_kind="root_kind", source_type="source_type" ')
+FINDING_FIELDS = (
+    '| json ecosystem="ecosystem", package_name="package_name", version="version", '
+    'catalog_id="catalog_id", root_kind="root_kind", source_type="source_type" '
+)
 FINDING_BY = "sum by (host, ecosystem, package_name, version, catalog_id, root_kind)"
 
 
@@ -94,8 +106,14 @@ def logql(expr, ref="A"):
         "refId": ref,
         "datasourceUid": DS,
         "relativeTimeRange": {"from": 172800, "to": 0},
-        "model": {"refId": ref, "datasource": {"type": "loki", "uid": DS},
-                  "expr": expr, "queryType": "instant", "intervalMs": 1000, "maxDataPoints": 43200},
+        "model": {
+            "refId": ref,
+            "datasource": {"type": "loki", "uid": DS},
+            "expr": expr,
+            "queryType": "instant",
+            "intervalMs": 1000,
+            "maxDataPoints": 43200,
+        },
     }
 
 
@@ -104,13 +122,29 @@ def threshold(expression):
         "refId": "condition",
         "datasourceUid": "__expr__",
         "relativeTimeRange": {"from": 172800, "to": 0},
-        "model": {"refId": "condition", "type": "math", "expression": expression,
-                  "datasource": {"type": "__expr__", "uid": "__expr__"}},
+        "model": {
+            "refId": "condition",
+            "type": "math",
+            "expression": expression,
+            "datasource": {"type": "__expr__", "uid": "__expr__"},
+        },
     }
 
 
-def rule(uid, title, expr, condition, severity, summary, description, lookback, for_="5m",
-         extra_labels=None, panel="50", interval="5m"):
+def rule(
+    uid,
+    title,
+    expr,
+    condition,
+    severity,
+    summary,
+    description,
+    lookback,
+    for_="5m",
+    extra_labels=None,
+    panel="50",
+    interval="5m",
+):
     labels = {"domain": "security", "severity": severity, "source": "bumblebee"}
     labels.update(extra_labels or {})
     return {
@@ -131,8 +165,12 @@ def rule(uid, title, expr, condition, severity, summary, description, lookback, 
         # rule at the panel that shows the thing it fired on: a link to the
         # findings table from a catalog-health alert sends the responder to a
         # panel that is (correctly) empty, which reads as "nothing wrong".
-        "annotations": {"__dashboardUid__": "bumblebee-fleet", "__panelId__": panel,
-                        "summary": summary, "description": description},
+        "annotations": {
+            "__dashboardUid__": "bumblebee-fleet",
+            "__panelId__": panel,
+            "summary": summary,
+            "description": description,
+        },
         "data": [logql(expr), threshold(condition)],
         "lookback": lookback,
         "interval": interval,
@@ -144,13 +182,17 @@ RULES = [
         uid="bumblebee-finding",
         title="BumblebeeFinding",
         lookback="12h0m0s",
-        expr=(f'{FINDING_BY} (count_over_time({{source="bumblebee", record_type="finding"}} '
-              f'{FINDING_FIELDS}| source_type!~"{DECLARED_ONLY}" [12h]))'),
+        expr=(
+            f'{FINDING_BY} (count_over_time({{source="bumblebee", record_type="finding"}} '
+            f'{FINDING_FIELDS}| source_type!~"{DECLARED_ONLY}" [12h]))'
+        ),
         condition="${A} > 0",
         severity="critical",
-        summary=("bumblebee: INSTALLED malicious package on {{ $labels.host }} - "
-                 "{{ $labels.ecosystem }} {{ $labels.package_name }}@{{ $labels.version }} "
-                 "({{ $labels.catalog_id }})"),
+        summary=(
+            "bumblebee: INSTALLED malicious package on {{ $labels.host }} - "
+            "{{ $labels.ecosystem }} {{ $labels.package_name }}@{{ $labels.version }} "
+            "({{ $labels.catalog_id }})"
+        ),
         description=(
             "bumblebee found a known-malicious package that is INSTALLED ON DISK -- unpacked in "
             "node_modules / site-packages / a Homebrew cellar / an editor extension, not merely "
@@ -165,18 +207,23 @@ RULES = [
             "Bumblebee - Fleet Inventory dashboard for source_file and project_path, which are "
             "not labels because one package can match dozens of paths.\n\n"
             "The 12h lookback keeps this steady rather than flapping per 4h scan; expect up to "
-            "12h to resolve after removal."),
+            "12h to resolve after removal."
+        ),
     ),
     rule(
         uid="bumblebee-finding-declared",
         title="BumblebeeFindingDeclared",
         lookback="12h0m0s",
-        expr=(f'{FINDING_BY} (count_over_time({{source="bumblebee", record_type="finding"}} '
-              f'{FINDING_FIELDS}| source_type=~"{DECLARED_ONLY}" | root_kind="project_root" [12h]))'),
+        expr=(
+            f'{FINDING_BY} (count_over_time({{source="bumblebee", record_type="finding"}} '
+            f'{FINDING_FIELDS}| source_type=~"{DECLARED_ONLY}" | root_kind="project_root" [12h]))'
+        ),
         condition="${A} > 0",
         severity="warning",
-        summary=("bumblebee: malicious package DECLARED in your own repo on {{ $labels.host }} - "
-                 "{{ $labels.ecosystem }} {{ $labels.package_name }}@{{ $labels.version }}"),
+        summary=(
+            "bumblebee: malicious package DECLARED in your own repo on {{ $labels.host }} - "
+            "{{ $labels.ecosystem }} {{ $labels.package_name }}@{{ $labels.version }}"
+        ),
         description=(
             "A lockfile in a repo you own pins a known-malicious release. Nothing is installed "
             "yet, so this is not an active compromise -- but the next `npm ci` / `pnpm install` "
@@ -188,14 +235,17 @@ RULES = [
             "critical on purpose: the exposure is prospective, not present.\n\n"
             "Scoped to root_kind=project_root. The same declaration inside a third-party "
             "dependency cache is not alertable -- it is read-only, was never installed, and "
-            "returns as soon as the cache is repopulated."),
+            "returns as soon as the cache is repopulated."
+        ),
     ),
     rule(
         uid="bumblebee-catalog-ineffective",
         title="BumblebeeCatalogIneffective",
         lookback="25h0m0s",
-        expr=('min by (host) (last_over_time({source="bumblebee", record_type="catalog_health"} '
-              '| json catalog_effective="catalog_effective" | unwrap catalog_effective [25h]))'),
+        expr=(
+            'min by (host) (last_over_time({source="bumblebee", record_type="catalog_health"} '
+            '| json catalog_effective="catalog_effective" | unwrap catalog_effective [25h]))'
+        ),
         condition="${A} < 1",
         severity="critical",
         summary="bumblebee on {{ $labels.host }} is scanning with NO exposure catalog - detection is OFF",
@@ -215,7 +265,8 @@ RULES = [
             "Check on the host: /var/db/bumblebee/catalog/<mode>_<profile>/ and "
             "/var/log/bumblebee/run-<mode>-<profile>.err.\n\n"
             "NoData is OK here (a switched-off laptop must not page), so this fires only when a "
-            "host actively reports a catalog-less scan."),
+            "host actively reports a catalog-less scan."
+        ),
         for_="15m",
         panel="501",
     ),
@@ -223,8 +274,10 @@ RULES = [
         uid="bumblebee-fda-missing",
         title="BumblebeeFullDiskAccessMissing",
         lookback="25h0m0s",
-        expr=('min by (host) (last_over_time({source="bumblebee", record_type="catalog_health"} '
-              '| json fda="fda" | unwrap fda [25h]))'),
+        expr=(
+            'min by (host) (last_over_time({source="bumblebee", record_type="catalog_health"} '
+            '| json fda="fda" | unwrap fda [25h]))'
+        ),
         condition="${A} < 1",
         severity="warning",
         summary="bumblebee on {{ $labels.host }} has lost Full Disk Access - TCC-protected paths are being skipped",
@@ -245,7 +298,8 @@ RULES = [
             "Documents folder is empty rather than unreadable, which is why the raw count is "
             "emitted alongside the verdict.\n\n"
             "Verify a fix with: gcx --context <your-gcx-context> logs query "
-            "'{source=\"bumblebee\", record_type=\"catalog_health\"}' -d grafanacloud-logs"),
+            '\'{source="bumblebee", record_type="catalog_health"}\' -d grafanacloud-logs'
+        ),
         for_="30m",
         panel="511",
     ),
@@ -258,15 +312,17 @@ RULES = [
         expr=(
             '(sum by (host, profile) (count_over_time({source="bumblebee", record_type="scan_summary"} '
             '| json timed_out="timed_out" | timed_out="true" [48h])) '
-            '/ '
+            "/ "
             'sum by (host, profile) (count_over_time({source="bumblebee", record_type="scan_summary"} [48h]))) '
-            'and '
+            "and "
             '(sum by (host, profile) (count_over_time({source="bumblebee", record_type="scan_summary"} [48h])) >= 8)'
         ),
         condition="${A} > 0.15",
         severity="warning",
-        summary=("bumblebee {{ $labels.profile }} scans on {{ $labels.host }} are truncating - "
-                 "{{ $values.A.Value | printf \"%.2f\" }} of the last 48h of scans hit --max-duration"),
+        summary=(
+            "bumblebee {{ $labels.profile }} scans on {{ $labels.host }} are truncating - "
+            '{{ $values.A.Value | printf "%.2f" }} of the last 48h of scans hit --max-duration'
+        ),
         description=(
             "More than 15% of this host+profile's scans in the last 48h hit --max-duration and "
             "stopped early. A truncated scan emits FEWER findings while still reporting "
@@ -284,7 +340,8 @@ RULES = [
             "Fix by raising --max-duration in the daemon plist, or by narrowing that profile's "
             "roots with --exclude. The 4-hourly findings daemons deliberately exclude the big "
             "read-only dependency caches (pkg/mod, .cargo/registry); those are covered by the "
-            "daily inventory pass instead."),
+            "daily inventory pass instead."
+        ),
         for_="2h",
         panel="103",
     ),
@@ -292,12 +349,16 @@ RULES = [
         uid="bumblebee-catalog-stale",
         title="BumblebeeCatalogStale",
         lookback="25h0m0s",
-        expr=('max by (host) (last_over_time({source="bumblebee", record_type="catalog_health"} '
-              '| json catalog_age_hours="catalog_age_hours" | unwrap catalog_age_hours [25h]))'),
+        expr=(
+            'max by (host) (last_over_time({source="bumblebee", record_type="catalog_health"} '
+            '| json catalog_age_hours="catalog_age_hours" | unwrap catalog_age_hours [25h]))'
+        ),
         condition="${A} > 30",
         severity="warning",
-        summary=("bumblebee exposure catalog on {{ $labels.host }} is "
-                 "{{ $values.A.Value | printf \"%.1f\" }}h old (>30h - detection may be stale)"),
+        summary=(
+            "bumblebee exposure catalog on {{ $labels.host }} is "
+            '{{ $values.A.Value | printf "%.1f" }}h old (>30h - detection may be stale)'
+        ),
         description=(
             "The exposure catalog staged on {{ $labels.host }} is older than 30h. The reported age "
             "is the MAX across every catalog source. The OSV catalog is regenerated by the "
@@ -314,7 +375,8 @@ RULES = [
             "This is a blind-detector alert: scans keep succeeding and keep reporting clean "
             "against a frozen catalog, so nothing else in the pipeline goes red. Check the Action "
             "first, then /var/db/bumblebee/osv/osv-malicious.json on the host.\n\n"
-            "NoData is deliberately OK -- a laptop that is switched off must not page."),
+            "NoData is deliberately OK -- a laptop that is switched off must not page."
+        ),
         for_="30m",
         panel="51",
         interval="10m",
@@ -328,14 +390,16 @@ RULES = [
         # hosts that reported a usable catalog_effective.
         expr=(
             'count by (host) (count_over_time({source="bumblebee", record_type="scan_summary"} [25h])) '
-            'unless '
+            "unless "
             'count by (host) (count_over_time({source="bumblebee", record_type="catalog_health"} '
             '| json ce="catalog_effective" | ce=~".+" [25h]))'
         ),
         condition="${A} > 0",
         severity="warning",
-        summary=("bumblebee on {{ $labels.host }} is scanning but reporting NO health telemetry - "
-                 "the catalog and FDA alerts cannot see this host"),
+        summary=(
+            "bumblebee on {{ $labels.host }} is scanning but reporting NO health telemetry - "
+            "the catalog and FDA alerts cannot see this host"
+        ),
         description=(
             "This host is pushing scan_summary records but no catalog_health record carrying "
             "catalog_effective. Almost always it means the host is still running an OLD installer "
@@ -352,7 +416,8 @@ RULES = [
             "and force a pickup with:\n"
             "  ssh <host> sudo launchctl kickstart -k system/com.microsoft.intuneMDMAgent.daemon\n\n"
             "Intune shell scripts re-run on their own schedule (P1D here), so a host can sit up to "
-            "a day behind a script content change with nothing reporting it."),
+            "a day behind a script content change with nothing reporting it."
+        ),
         for_="1h",
         panel="505",
     ),
@@ -373,14 +438,16 @@ if SERVER_DEVICE_IDS:
             expr=(
                 f'max by (device_id, hostname) (count_over_time({{source="bumblebee", record_type="scan_summary"}} '
                 f'{HOST_SILENT_JSON}| device_id=~"{SERVER_DEVICE_RE}" [14d])) '
-                'unless on (device_id) '
+                "unless on (device_id) "
                 f'max by (device_id) (count_over_time({{source="bumblebee", record_type="scan_summary"}} '
                 f'{HOST_SILENT_JSON}| device_id=~"{SERVER_DEVICE_RE}" [48h]))'
             ),
             condition="${A} > 0",
             severity="warning",
-            summary=("bumblebee: server {{ $labels.hostname }} (device {{ $labels.device_id }}) has sent "
-                     "no scan_summary for 48h+ - the host has gone silent"),
+            summary=(
+                "bumblebee: server {{ $labels.hostname }} (device {{ $labels.device_id }}) has sent "
+                "no scan_summary for 48h+ - the host has gone silent"
+            ),
             description=(
                 "This always-on server Mac pushed scan_summary records within the last 14d but none in "
                 "the last 48h. A switched-off LAPTOP is deliberately out of scope (every other rule is "
@@ -396,7 +463,8 @@ if SERVER_DEVICE_IDS:
                 "host is intentionally gone: remove it from BUMBLEBEE_SERVER_DEVICE_IDS to retire it sooner.\n\n"
                 "Check on the host: launchctl print system | grep -i bumblebee; "
                 "/var/log/bumblebee/run-*.err; cat /var/db/bumblebee/install.version. If the host was "
-                "reimaged, re-run the Intune installer and confirm the device_id is unchanged."),
+                "reimaged, re-run the Intune installer and confirm the device_id is unchanged."
+            ),
             for_="1h",
             panel="101",
             interval="10m",
@@ -440,57 +508,61 @@ def to_spec(r, existing_spec=None):
     supported route and the only one that works.
     """
     spec = dict(existing_spec or {})
-    spec.update({
-        "title": r["title"],
-        "labels": r["labels"],
-        # Keep the __-prefixed annotations. They are stored verbatim by the
-        # resource API and are what the UI reads for the dashboard/panel link;
-        # dropping them left panelRef and the annotation disagreeing.
-        "annotations": dict(r["annotations"]),
-        "for": r["for"],
-        "noDataState": "Ok",
-        "execErrState": "Error",
-        # panelRef, not the __panelId__ annotation, is what the resource API
-        # actually stores -- the annotation is stripped just above with the
-        # other __-prefixed keys. Setting only the annotation leaves every rule
-        # linked to whatever panelID happened to be here.
-        "panelRef": {"dashboardUID": "bumblebee-fleet",
-                     "panelID": int(r["annotations"]["__panelId__"])},
-        "trigger": {"interval": r.get("interval", "5m")},
-        "expressions": {
-            "A": {
-                "datasourceUID": DS,
-                "model": {
-                    "datasource": {"type": "loki", "uid": DS},
-                    "expr": r["data"][0]["model"]["expr"],
-                    "instant": True,
-                    "intervalMs": 1000,
-                    "maxDataPoints": 43200,
+    spec.update(
+        {
+            "title": r["title"],
+            "labels": r["labels"],
+            # Keep the __-prefixed annotations. They are stored verbatim by the
+            # resource API and are what the UI reads for the dashboard/panel link;
+            # dropping them left panelRef and the annotation disagreeing.
+            "annotations": dict(r["annotations"]),
+            "for": r["for"],
+            "noDataState": "Ok",
+            "execErrState": "Error",
+            # panelRef, not the __panelId__ annotation, is what the resource API
+            # actually stores -- the annotation is stripped just above with the
+            # other __-prefixed keys. Setting only the annotation leaves every rule
+            # linked to whatever panelID happened to be here.
+            "panelRef": {
+                "dashboardUID": "bumblebee-fleet",
+                "panelID": int(r["annotations"]["__panelId__"]),
+            },
+            "trigger": {"interval": r.get("interval", "5m")},
+            "expressions": {
+                "A": {
+                    "datasourceUID": DS,
+                    "model": {
+                        "datasource": {"type": "loki", "uid": DS},
+                        "expr": r["data"][0]["model"]["expr"],
+                        "instant": True,
+                        "intervalMs": 1000,
+                        "maxDataPoints": 43200,
+                        "queryType": "instant",
+                        "refId": "A",
+                    },
                     "queryType": "instant",
-                    "refId": "A",
+                    # v0alpha1 wants Go duration STRINGS here. Passing the
+                    # provisioning API's integer seconds gets a 400:
+                    # "cannot unmarshal number into ... AlertRulePromDurationWMillis".
+                    "relativeTimeRange": {"from": r["lookback"], "to": "0s"},
                 },
-                "queryType": "instant",
-                # v0alpha1 wants Go duration STRINGS here. Passing the
-                # provisioning API's integer seconds gets a 400:
-                # "cannot unmarshal number into ... AlertRulePromDurationWMillis".
-                "relativeTimeRange": {"from": r["lookback"], "to": "0s"},
-            },
-            "condition": {
-                # No datasourceUID, and `source: true` marks this as the
-                # output node -- the resource schema differs from the classic
-                # provisioning shape, where `source` sits on the query.
-                "model": {
-                    "datasource": {"name": "Expression", "type": "__expr__", "uid": "__expr__"},
-                    "expression": r["data"][1]["model"]["expression"],
-                    "intervalMs": 1000,
-                    "maxDataPoints": 43200,
-                    "refId": "condition",
-                    "type": "math",
+                "condition": {
+                    # No datasourceUID, and `source: true` marks this as the
+                    # output node -- the resource schema differs from the classic
+                    # provisioning shape, where `source` sits on the query.
+                    "model": {
+                        "datasource": {"name": "Expression", "type": "__expr__", "uid": "__expr__"},
+                        "expression": r["data"][1]["model"]["expression"],
+                        "intervalMs": 1000,
+                        "maxDataPoints": 43200,
+                        "refId": "condition",
+                        "type": "math",
+                    },
+                    "source": True,
                 },
-                "source": True,
             },
-        },
-    })
+        }
+    )
     return spec
 
 
@@ -532,8 +604,12 @@ def main():
         doc["spec"] = to_spec(r, doc.get("spec"))
         print(f"\n=== {r['uid']} ({r['title']}) severity={r['labels']['severity']} ===")
         print("  expr:", doc["spec"]["expressions"]["A"]["model"]["expr"][:180])
-        print("  cond:", doc["spec"]["expressions"]["condition"]["model"]["expression"],
-              "| for:", doc["spec"]["for"])
+        print(
+            "  cond:",
+            doc["spec"]["expressions"]["condition"]["model"]["expression"],
+            "| for:",
+            doc["spec"]["for"],
+        )
         if a.apply:
             path.write_text(json.dumps(doc, indent=1))
             touched.append(path)

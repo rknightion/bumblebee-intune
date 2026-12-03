@@ -61,8 +61,12 @@ def alternations(text: str) -> list[set[str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dashboard", type=Path, default=DEFAULT_DASHBOARD,
-                    help="path to the fleet dashboard JSON (Git-Sync working copy)")
+    ap.add_argument(
+        "--dashboard",
+        type=Path,
+        default=DEFAULT_DASHBOARD,
+        help="path to the fleet dashboard JSON (Git-Sync working copy)",
+    )
     args = ap.parse_args()
 
     expected = from_alerts()

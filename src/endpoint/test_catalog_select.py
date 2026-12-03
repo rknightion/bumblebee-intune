@@ -24,8 +24,12 @@ SCRIPT = os.path.join(HERE, "catalog-select.py")
 
 
 def write_catalog(path: str, schema_version, entries: int) -> str:
-    doc = {"entries": [{"id": f"MAL-{i}", "ecosystem": "npm", "name": f"p{i}", "versions": ["1.0.0"]}
-                       for i in range(entries)]}
+    doc = {
+        "entries": [
+            {"id": f"MAL-{i}", "ecosystem": "npm", "name": f"p{i}", "versions": ["1.0.0"]}
+            for i in range(entries)
+        ]
+    }
     if schema_version is not None:
         doc["schema_version"] = schema_version
     with open(path, "w", encoding="utf-8") as fh:
@@ -36,7 +40,8 @@ def write_catalog(path: str, schema_version, entries: int) -> str:
 def run_select(out_dir: str, candidates: list[str], rank: int = 0):
     proc = subprocess.run(
         [sys.executable, SCRIPT, "--out", out_dir, "--rank", str(rank), *candidates],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     summary = json.loads(proc.stdout) if proc.stdout.strip() else {}
     return proc.returncode, summary
@@ -117,8 +122,10 @@ class TestCatalogSelect(unittest.TestCase):
         self.assertFalse(os.path.exists(out), "must not leave a half-built staging dir")
 
     def test_basename_collision_keeps_both(self):
-        d1 = os.path.join(self.tmp, "a"); os.makedirs(d1)
-        d2 = os.path.join(self.tmp, "b"); os.makedirs(d2)
+        d1 = os.path.join(self.tmp, "a")
+        os.makedirs(d1)
+        d2 = os.path.join(self.tmp, "b")
+        os.makedirs(d2)
         f1 = write_catalog(os.path.join(d1, "same.json"), "0.1.0", 2)
         f2 = write_catalog(os.path.join(d2, "same.json"), "0.1.0", 3)
         out = os.path.join(self.tmp, "stage")
