@@ -89,7 +89,9 @@ def inspect(path: str) -> tuple[str, int] | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", required=True, help="staging directory to populate (created, must not pre-exist)")
+    ap.add_argument(
+        "--out", required=True, help="staging directory to populate (created, must not pre-exist)"
+    )
     ap.add_argument("--rank", type=int, default=0, help="0 = largest schema group, 1 = next, ...")
     ap.add_argument("candidates", nargs="*", help="candidate catalog file paths")
     args = ap.parse_args()
@@ -115,7 +117,9 @@ def main() -> int:
         "rejected": rejected,
         "ranks": len(groups),
         "schema_conflict": len(groups) > 1,
-        "groups": {v: {"files": len(g["files"]), "entries": g["entries"]} for v, g in groups.items()},
+        "groups": {
+            v: {"files": len(g["files"]), "entries": g["entries"]} for v, g in groups.items()
+        },
     }
 
     if not groups:
