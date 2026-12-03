@@ -1,9 +1,13 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+
 """Assert the declared-only source_type list is identical everywhere it appears.
 
-Run:
-    python3 deploy/check_tier_consistency.py            # exits 1 on drift
-    python3 deploy/check_tier_consistency.py --dashboard /path/to/dash.json
+Run from the repository root (exits 1 on drift):
+    uv run --locked python src/grafana/check-tier-consistency.py --dashboard /path/to/dash.json
 
 WHY THIS EXISTS
 ---------------

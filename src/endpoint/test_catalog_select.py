@@ -5,8 +5,8 @@ detection: bumblebee refuses a catalog directory that mixes schema
 versions and exits 2 before scanning, so the staging step MUST hand it a
 single coherent group. These cases pin that behaviour.
 
-Run: python3 -m unittest test_catalog_select   (from src/endpoint/)
-     (or: python3 -m unittest discover -s deploy -p 'test_*.py')
+Run from the repository root:
+    uv run --locked python -m unittest discover -s src/endpoint -p 'test_catalog_select.py'
 """
 
 from __future__ import annotations

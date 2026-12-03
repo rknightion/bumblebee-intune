@@ -1,9 +1,14 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+
 """Reconcile the Grafana alert rules for the bumblebee deployment.
 
-Run:
-    python3 deploy/bumblebee_alerts.py            # dry run, prints the diff
-    python3 deploy/bumblebee_alerts.py --apply
+Run from the repository root:
+    uv run --locked python src/grafana/alert-rules.py          # dry run, prints the diff
+    uv run --locked python src/grafana/alert-rules.py --apply
 
 Auth/routing come from the `gcx` CLI's current context. Pass --context
 explicitly on every call: the current-context is global mutable state shared by

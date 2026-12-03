@@ -1,4 +1,9 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+
 """Deploy a PPPC profile granting bumblebee Full Disk Access.
 
 WHY
@@ -37,10 +42,10 @@ Consequences you must not forget:
    TCC-protected path, so a broken grant shows up in Loki instead of being
    invisible. That is the check that proves this profile actually worked.
 
-Usage:
-    python3 src/intune/deploy-pppc.py            # create/update + assign All Devices
-    python3 src/intune/deploy-pppc.py --status
-    python3 src/intune/deploy-pppc.py --delete
+Usage from the repository root (the deployment environment supplies Graph):
+    uv run --locked python src/intune/deploy-pppc.py          # create/update + assign All Devices
+    uv run --locked python src/intune/deploy-pppc.py --status
+    uv run --locked python src/intune/deploy-pppc.py --delete
 """
 
 from __future__ import annotations

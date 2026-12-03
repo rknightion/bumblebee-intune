@@ -39,8 +39,9 @@ The order is not arbitrary - the PPPC profile must exist before the binary it au
 
 1. **Fill in the placeholders** in `src/intune/installer.sh`: `LOKI_URL`, `LOKI_TOKEN`,
    `PROJECT_ROOTS`, and the catalog source.
-2. **Deploy the PPPC profile** with `src/intune/deploy-pppc.py`. It derives the cdhash from the
-   pinned version in the installer, so run it *after* step 1 and *before* step 3.
+2. **Deploy the PPPC profile** with `just pppc-deploy` from the repository root. The recipe uses
+   `uv` on the admin workstation and derives the cdhash from the pinned version in the installer,
+   so run it *after* step 1 and *before* step 3.
 3. **Create the installer script** in Intune. Assign to All Devices.
 4. **Create both custom attributes.** Assign to All Devices.
 5. **Create the uninstaller.** Leave it unassigned.
