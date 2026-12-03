@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Tests for catalog-select.py.
 
 The rule under test is the one that prevents a silent total loss of
@@ -40,6 +39,7 @@ def write_catalog(path: str, schema_version, entries: int) -> str:
 def run_select(out_dir: str, candidates: list[str], rank: int = 0):
     proc = subprocess.run(
         [sys.executable, SCRIPT, "--out", out_dir, "--rank", str(rank), *candidates],
+        check=False,
         capture_output=True,
         text=True,
     )

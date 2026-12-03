@@ -4,38 +4,46 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# verify the local toolchain is present -- nothing to install, no lockfile in this repo
+# install the locked Python development tools and check the shell toolchain
 setup:
-    @command -v python3 >/dev/null || (echo "python3 not found -- install Python 3.x" && exit 1)
-    @command -v shellcheck >/dev/null || (echo "shellcheck not found -- brew install shellcheck (macOS) or apt install shellcheck (Linux CI)" && exit 1)
-    @echo "toolchain present: python3, shellcheck"
+    @command -v uv >/dev/null || (echo "uv not found - install uv" && exit 1)
+    @command -v shellcheck >/dev/null || (echo "shellcheck not found - brew install shellcheck (macOS) or apt install shellcheck (Linux CI)" && exit 1)
+    uv sync --locked
 
-# format source in place -- the justfile is the only thing here with a formatter
+# format the justfile and project Python in place
 [group('check')]
 fmt:
-    @just --fmt
-    @echo "no formatter configured for src/ -- shell (shellcheck-only) and stdlib python, hand-formatted"
+    just --fmt
+    uv run --locked ruff format src
 
 # verify formatting -- never mutates
 [group('check')]
 fmt-check:
     just --fmt --check
+    uv run --locked ruff format --check src
 
-# shellcheck every shipped shell script (deviceShellScript payloads + LaunchDaemon wrapper)
+# lint Python and every shipped shell script (payloads + LaunchDaemon wrapper)
 [group('check')]
 [no-exit-message]
 lint:
+    uv run --locked ruff check src
     shellcheck src/endpoint/*.sh src/intune/*.sh
+
+# type-check the project Python, including the endpoint tests
+[group('check')]
+[no-exit-message]
+typecheck:
+    uv run --locked ty check src
 
 # run the endpoint unit test suite; filter narrows to test_<filter>*.py
 [group('check')]
 [no-exit-message]
 test filter="":
-    python3 -m unittest discover -s src/endpoint -p 'test_{{ filter }}*.py'
+    uv run --locked python -m unittest discover -s src/endpoint -p 'test_{{ filter }}*.py'
 
-# validate docs.toml nav matches docs/*.md -- mirrors the m7kni.io hub's strict build
+# validate docs.toml nav matches docs/*.md -- mirrors the hub's strict build
 [group('check')]
-[script('python3')]
+[script('uv', 'run', '--locked', 'python')]
 docs-check:
     import pathlib
     import sys
@@ -83,7 +91,7 @@ docs-check:
 
 # the full gate -- exactly what CI enforces
 [group('check')]
-check: fmt-check lint test docs-check
+check: fmt-check lint typecheck test docs-check
 
 # assert the declared-only source_type list matches across alerts/recording-rules/dashboard.
 # Pass --dashboard <path> -- the script's own default path is a placeholder and will not resolve here.

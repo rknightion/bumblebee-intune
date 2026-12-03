@@ -74,7 +74,7 @@ def inspect(path: str) -> tuple[str, int] | None:
     try:
         with open(path, "r", encoding="utf-8") as fh:
             doc = json.load(fh)
-    except Exception:
+    except Exception:  # noqa: BLE001 - Reject any unreadable catalog without losing its peers.
         return None
     if not isinstance(doc, dict):
         return None

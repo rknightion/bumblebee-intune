@@ -65,7 +65,7 @@ DS = "grafanacloud-logs"
 # Verify against live data before editing:
 #   gcx --context <your-gcx-context> logs query 'sum by (source_type) (count_over_time(
 #     {source="bumblebee", record_type="package"} | json source_type="source_type" [1h]))'
-DECLARED_ONLY = "|".join(
+DECLARED_ONLY = "|".join(  # noqa: FLY002 - Keep this list easy to compare with the other copies.
     [
         "npm-lockfile",
         "pnpm-lockfile",
@@ -476,13 +476,11 @@ def gcx_api(path, method=None, body=None):
     cmd = ["gcx", "api", path, "-o", "json"]
     if method:
         cmd += ["-X", method]
-    tmp = None
     if body is not None:
-        tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
-        json.dump(body, tmp)
-        tmp.close()
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tmp:
+            json.dump(body, tmp)
         cmd += ["-d", f"@{tmp.name}"]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, check=False, capture_output=True, text=True)
     return p.returncode, p.stdout.strip(), p.stderr.strip()
 
 
@@ -490,7 +488,7 @@ RESOURCE_SUBDIR = "alertrules.v0alpha1.rules.alerting.grafana.app"
 
 
 def run(cmd):
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, check=False, capture_output=True, text=True)
     return p.returncode, p.stdout.strip(), p.stderr.strip()
 
 
@@ -601,14 +599,15 @@ def main():
                 },
                 "spec": {},
             }
-        doc["spec"] = to_spec(r, doc.get("spec"))
+        spec = to_spec(r, doc.get("spec"))
+        doc["spec"] = spec
         print(f"\n=== {r['uid']} ({r['title']}) severity={r['labels']['severity']} ===")
-        print("  expr:", doc["spec"]["expressions"]["A"]["model"]["expr"][:180])
+        print("  expr:", spec["expressions"]["A"]["model"]["expr"][:180])
         print(
             "  cond:",
-            doc["spec"]["expressions"]["condition"]["model"]["expression"],
+            spec["expressions"]["condition"]["model"]["expression"],
             "| for:",
-            doc["spec"]["for"],
+            spec["for"],
         )
         if a.apply:
             path.write_text(json.dumps(doc, indent=1))

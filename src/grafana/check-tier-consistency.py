@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
-import json
 import re
 import sys
 from pathlib import Path
@@ -49,7 +48,10 @@ ALTERNATION = re.compile(r"npm-lockfile[|a-z0-9_-]*")
 
 
 def from_alerts() -> set[str]:
-    spec = importlib.util.spec_from_file_location("ba", HERE / "bumblebee_alerts.py")
+    path = HERE / "bumblebee_alerts.py"
+    spec = importlib.util.spec_from_file_location("ba", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"no Python loader for {path}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return set(mod.DECLARED_ONLY.split("|"))
