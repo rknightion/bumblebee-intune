@@ -69,10 +69,13 @@ Grafana-specific, and the easiest part to swap for another backend - the endpoin
 | [`alert-rules.py`](https://github.com/rknightion/bumblebee-intune/blob/main/src/grafana/alert-rules.py) | Reconciles the seven alert rules. Dry-run by default. |
 | [`check-tier-consistency.py`](https://github.com/rknightion/bumblebee-intune/blob/main/src/grafana/check-tier-consistency.py) | Asserts the declared-only list matches across alerts, recording rules and dashboard. Wire into CI. |
 
+Run the checkout utilities from the repository root with `uv`. This uses the locked Python
+project on the admin workstation. It does not change the Python used by the managed Mac.
+
 ```sh
-python3 src/grafana/alert-rules.py              # dry run, prints the diff
-python3 src/grafana/alert-rules.py --apply
-python3 src/grafana/check-tier-consistency.py   # exits 1 on drift
+uv run --locked python src/grafana/alert-rules.py          # dry run, prints the diff
+uv run --locked python src/grafana/alert-rules.py --apply
+uv run --locked python src/grafana/check-tier-consistency.py --dashboard /path/to/dash.json
 ```
 
 !!! warning "Treat a failed rule push as a build failure"

@@ -97,34 +97,34 @@ check: fmt-check lint typecheck test docs-check
 # Pass --dashboard <path> -- the script's own default path is a placeholder and will not resolve here.
 [group('check')]
 tier-check *args:
-    python3 src/grafana/check-tier-consistency.py {{ args }}
+    uv run --locked python src/grafana/check-tier-consistency.py {{ args }}
 
 # dry-run diff of Grafana alert rules against the deployed state (gcx auth required; pass --context)
 [group('infra')]
 alerts-plan context:
-    python3 src/grafana/alert-rules.py --context {{ context }}
+    uv run --locked python src/grafana/alert-rules.py --context {{ context }}
 
 # apply Grafana alert rule changes -- mutates the Bumblebee Alerts folder (gcx auth required)
 [confirm('apply Grafana alert rule changes now?')]
 [group('infra')]
 alerts-apply context:
-    python3 src/grafana/alert-rules.py --context {{ context }} --apply
+    uv run --locked python src/grafana/alert-rules.py --context {{ context }} --apply
 
 # show current Full Disk Access PPPC profile status via Microsoft Graph (creds required)
 [group('infra')]
 pppc-status:
-    python3 src/intune/deploy-pppc.py --status
+    uv run --locked python src/intune/deploy-pppc.py --status
 
 # create/update the Full Disk Access PPPC profile and assign it (Graph creds required)
 [group('infra')]
 pppc-deploy:
-    python3 src/intune/deploy-pppc.py
+    uv run --locked python src/intune/deploy-pppc.py
 
 # delete the Full Disk Access PPPC profile from Intune (Graph creds required)
 [confirm('delete the PPPC profile from Intune now?')]
 [group('infra')]
 pppc-delete:
-    python3 src/intune/deploy-pppc.py --delete
+    uv run --locked python src/intune/deploy-pppc.py --delete
 
 # GitHub issues and the rknightion Project; maintainers only (needs the tracker tools and credentials)
 [group('tracker')]
