@@ -11,7 +11,14 @@ Embedded into installer.sh at deploy time; edit src/endpoint/loki-push.py.
 """
 
 from __future__ import annotations
-import argparse, gzip, json, sys, time, urllib.error, urllib.request
+
+import argparse
+import gzip
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
 from collections import defaultdict
 
 CHUNK_MAX_BYTES = 3_000_000
@@ -55,7 +62,7 @@ def post_chunk(url, token, stream_labels, values):
                 time.sleep(ra)
                 continue
             return e.code, len(body_gz), preview
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - Report a transport failure and keep processing chunks.
             return None, len(body_gz), str(e)
     return 429, len(body_gz), "exhausted retries"
 

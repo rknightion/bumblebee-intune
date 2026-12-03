@@ -38,9 +38,9 @@ Consequences you must not forget:
    invisible. That is the check that proves this profile actually worked.
 
 Usage:
-    ./.venv/bin/python deploy/deploy_bumblebee_pppc.py            # create/update + assign All Devices
-    ./.venv/bin/python deploy/deploy_bumblebee_pppc.py --status
-    ./.venv/bin/python deploy/deploy_bumblebee_pppc.py --delete
+    python3 src/intune/deploy-pppc.py            # create/update + assign All Devices
+    python3 src/intune/deploy-pppc.py --status
+    python3 src/intune/deploy-pppc.py --delete
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ import tempfile
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from graph import Graph  # noqa: E402
+from graph import Graph  # ty: ignore[import-not-found]  # Supplied by the deployment environment.
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 INSTALLER = os.path.join(HERE, "installer.sh")
@@ -78,10 +78,11 @@ def pinned_from_installer():
     Single source of truth: if these were duplicated here they would drift, and
     a drifted cdhash means FDA silently stops applying.
     """
-    src = open(INSTALLER, encoding="utf-8").read()
-    ver = re.search(r'^BUMBLEBEE_VERSION="([^"]+)"', src, re.M)
-    sha = re.search(r'^BUMBLEBEE_SHA256_ARM64="([^"]+)"', src, re.M)
-    base = re.search(r'^BUMBLEBEE_BASE_URL="([^"]+)"', src, re.M)
+    with open(INSTALLER, encoding="utf-8") as fh:
+        src = fh.read()
+    ver = re.search(r'^BUMBLEBEE_VERSION="([^"]+)"', src, re.MULTILINE)
+    sha = re.search(r'^BUMBLEBEE_SHA256_ARM64="([^"]+)"', src, re.MULTILINE)
+    base = re.search(r'^BUMBLEBEE_BASE_URL="([^"]+)"', src, re.MULTILINE)
     if not (ver and sha and base):
         sys.exit("could not read BUMBLEBEE_VERSION / SHA256_ARM64 / BASE_URL from installer.sh")
     return ver.group(1), sha.group(1), base.group(1)
@@ -95,7 +96,8 @@ def derive_cdhash(version, expect_sha, base_url):
         print(f"fetching {url}")
         with urllib.request.urlopen(url, timeout=180) as r, open(tgz, "wb") as fh:
             fh.write(r.read())
-        actual = hashlib.sha256(open(tgz, "rb").read()).hexdigest()
+        with open(tgz, "rb") as fh:
+            actual = hashlib.sha256(fh.read()).hexdigest()
         if actual != expect_sha:
             sys.exit(
                 f"SHA256 mismatch: expected {expect_sha}, got {actual}. "
@@ -105,7 +107,9 @@ def derive_cdhash(version, expect_sha, base_url):
         with tarfile.open(tgz) as tf:
             tf.extract("bumblebee", path=tmp, filter="data")
         binary = os.path.join(tmp, "bumblebee")
-        out = subprocess.run(["codesign", "-d", "-r-", binary], capture_output=True, text=True)
+        out = subprocess.run(
+            ["codesign", "-d", "-r-", binary], check=False, capture_output=True, text=True
+        )
         blob = out.stdout + out.stderr
         m = re.search(r"designated =>\s*(.+)", blob)
         if not m:
@@ -251,7 +255,7 @@ def status(g):
         e = stored["PayloadContent"][0]["Services"]["SystemPolicyAllFiles"][0]
         print(f"  grants FDA to: {e['Identifier']} ({e['IdentifierType']})")
         print(f"  requirement:   {e['CodeRequirement']}")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Still report assignments when the payload is malformed.
         print(f"  could not decode stored payload: {exc}")
     for a in g.get(f"deviceManagement/deviceConfigurations/{pid}/assignments"):
         t = a.get("target", {})

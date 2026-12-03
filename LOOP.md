@@ -8,7 +8,7 @@ landing: pr
 
 Public reference deployment: the scripts are the deliverable and the tenant is not a test rig. No
 real tenant, device, user or Grafana identifier in any tracked file or loop artifact. `just check`
-is `fmt-check lint test docs-check`; it does not run `tier-check`. There is no `just ci` recipe.
+is `fmt-check lint typecheck test docs-check`; it does not run `tier-check`. There is no `just ci` recipe.
 Issues are public: no tenant, device, user or Grafana identifier in any issue, pull request or doc.
 
 The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (maintainers only).
