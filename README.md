@@ -1,7 +1,14 @@
-# bumblebee-intune
+# bumblebee-intune - macOS Bumblebee deployment for Microsoft Intune
 
-A working reference for deploying [Bumblebee](https://github.com/perplexityai/bumblebee), a read-only
-supply-chain scanner, to macOS endpoints with Microsoft Intune.
+[![Docs](https://img.shields.io/badge/docs-m7kni.io-003f40)](https://m7kni.io/bumblebee-intune/)
+[![CI](https://github.com/rknightion/bumblebee-intune/actions/workflows/ci.yml/badge.svg)](https://github.com/rknightion/bumblebee-intune/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/rknightion/bumblebee-intune/badge)](https://scorecard.dev/viewer/?uri=github.com/rknightion/bumblebee-intune)
+[![Licence](https://img.shields.io/github/license/rknightion/bumblebee-intune)](LICENSE)
+
+A working reference for deploying [Bumblebee](https://github.com/perplexityai/bumblebee), a
+read-only software supply-chain scanner, to managed macOS endpoints with Microsoft Intune -
+including PPPC Full Disk Access automation, four-daemon scheduling, custom attributes, and Grafana
+Loki alerting.
 
 Pointing the scanner at a laptop is easy. Running it across a managed fleet so that a clean result
 actually means something is not, because almost every way this breaks produces a result that looks
@@ -18,9 +25,81 @@ None of those produce an error. This repository is the deployment shape that cat
 
 **Documentation: <https://m7kni.io/bumblebee-intune/>**
 
+## Deployment architecture
+
+```mermaid
+flowchart LR
+    subgraph intune["Microsoft Intune"]
+        pppc["PPPC profile (deploy-pppc.py)"]
+        install["Daily root shell script (installer.sh)"]
+        attrs["Custom attributes (exposure + scan summary)"]
+    end
+
+    subgraph macos["Managed macOS endpoint"]
+        bin["Pinned Bumblebee binary (SHA256 verified)"]
+        wrapper["bumblebee-run wrapper (catalog + FDA probe)"]
+        d1["LaunchDaemons: findings baseline + project (4h)"]
+        d2["LaunchDaemons: inventory baseline + project (daily)"]
+        summary["Per-daemon JSON summaries"]
+        shipper["NDJSON + catalog_health (loki-push.py)"]
+    end
+
+    subgraph grafana["Grafana Loki and alerting"]
+        loki["Grafana Loki"]
+        rules["Recording rules + 7 alert rules"]
+    end
+
+    pppc -->|"grants Full Disk Access"| bin
+    install -->|"stages binary + loads daemons"| bin
+    install --> d1
+    install --> d2
+    d1 --> wrapper
+    d2 --> wrapper
+    wrapper --> bin
+    wrapper --> summary
+    wrapper --> shipper
+    summary -->|"worst-case host state"| attrs
+    shipper --> loki
+    loki --> rules
+```
+
+Two independent reporting paths run side by side: Intune custom attributes report device-level state
+in the MDM console with no external dependency, while Grafana Loki provides fleet-wide history,
+three-tier finding classification, and silent-failure alerting.
+
+## Quick start
+
+Copy the repository, read the script comments, and replace the placeholder credentials, scan roots
+and thresholds before deploying.
+
+```sh
+git clone https://github.com/rknightion/bumblebee-intune.git
+cd bumblebee-intune
+just setup
+just test
+```
+
+Deployment order matters - the PPPC Full Disk Access profile must be in place before the binary it
+authorises:
+
+1. Replace the placeholders in `src/intune/installer.sh` (`LOKI_URL`, `LOKI_TOKEN`, `PROJECT_ROOTS`,
+   and the exposure catalog source).
+2. Deploy the PPPC Full Disk Access profile derived from the pinned scanner version:
+   `just pppc-deploy`
+3. Upload `src/intune/installer.sh`, `src/intune/attribute-exposure.sh`, and
+   `src/intune/attribute-scan-summary.sh` to Intune and assign to managed Macs (keep
+   `src/intune/uninstall.sh` unassigned).
+4. Dry-run and apply the Grafana recording and alert rules (`just alerts-plan <your-gcx-context>`).
+
+> [!IMPORTANT]
+> Intune has no secret-vaulting for script content. The Loki token you put in `installer.sh` is
+> readable by anyone with Graph read on `deviceShellScripts` and lands on every managed device. Use a
+> push-only, single-purpose, rotatable credential, and read
+> [Telemetry](https://m7kni.io/bumblebee-intune/telemetry/#the-credential-problem) first.
+
 ## What is here
 
-```
+```text
 docs/     the published guide
 src/
   endpoint/   the wrapper, catalog selection and log shipper that run on the Mac
@@ -34,12 +113,13 @@ third-party runtime dependencies.
 
 ## Start here
 
-| | |
+| Guide | Covers |
 | --- | --- |
 | [Silent failure modes](https://m7kni.io/bumblebee-intune/silent-failures/) | Every way this breaks without erroring, and the control that catches each |
 | [Getting started](https://m7kni.io/bumblebee-intune/getting-started/) | Prerequisites, deployment order, and how to prove it works |
 | [Full Disk Access](https://m7kni.io/bumblebee-intune/full-disk-access/) | The PPPC profile, the cdhash trap, and why you cannot test it over SSH |
 | [Scan architecture](https://m7kni.io/bumblebee-intune/architecture/) | Why one scan schedule cannot serve both detection and inventory |
+| [Alerting](https://m7kni.io/bumblebee-intune/alerting/) | Installed vs lockfile tiers and seven rules that also watch the monitoring |
 
 ## Scope
 
@@ -49,23 +129,6 @@ halves are not backend-specific.
 
 Measured against **bumblebee v0.1.2**. Behaviour a later release may change is flagged where it
 matters.
-
-## Using this
-
-Copy it, read the comments, and change what does not fit. Credentials, scan roots and thresholds are
-deliberately placeholders.
-
-> [!IMPORTANT]
-> Intune has no secret-vaulting for script content. The Loki token you put in `installer.sh` is
-> readable by anyone with Graph read on `deviceShellScripts` and lands on every managed device. Use a
-> push-only, single-purpose, rotatable credential, and read
-> [Telemetry](https://m7kni.io/bumblebee-intune/telemetry/#the-credential-problem) first.
-
-Run the endpoint tests:
-
-```sh
-just test
-```
 
 ## Layout notes
 
