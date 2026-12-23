@@ -1,6 +1,8 @@
 ---
 title: Alerting
 description: Classifying findings by what is actually installed rather than by catalog severity, and the seven rules that make up a working alert set.
+kind: explanation
+reader: operator
 ---
 
 # Alerting
@@ -102,9 +104,12 @@ Better still, generate all three from one source. The check is the pragmatic ver
 | `BumblebeeScanTimingOut` | >15% of scans truncating over 48h | warning |
 | `BumblebeeHealthTelemetryMissing` | Host scanning but not reporting health | warning |
 
-Three of those seven alert on the **monitoring**, not on findings. That ratio is not an accident: on
+Five of those seven alert on the **monitoring**, not on findings. That ratio is not an accident: on
 this deployment the likeliest bad outcome is not a missed malicious package, it is a fleet that
 stopped looking and did not mention it.
+
+An eighth rule, `BumblebeeHostSilent`, is created only when `BUMBLEBEE_SERVER_DEVICE_IDS` lists
+always-on hosts. It warns when a listed host has sent no scan for 48h.
 
 Source:
 [`src/grafana/alert-rules.py`](https://github.com/rknightion/bumblebee-intune/blob/main/src/grafana/alert-rules.py).

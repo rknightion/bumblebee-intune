@@ -1,6 +1,8 @@
 ---
 title: Samples
 description: The complete source tree - endpoint scripts, Intune deployment tooling and observability rules.
+kind: reference
+reader: operator
 ---
 
 # Samples

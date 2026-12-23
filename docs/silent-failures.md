@@ -1,6 +1,8 @@
 ---
 title: Silent failure modes
 description: Every way this deployment breaks without erroring, what it looks like from the outside, and how to detect it.
+kind: reference
+reader: operator
 ---
 
 # Silent failure modes

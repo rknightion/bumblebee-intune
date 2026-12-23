@@ -1,6 +1,8 @@
 ---
 title: Telemetry
 description: Record shapes, shipping NDJSON to Loki, what fleet-wide inventory actually costs, and the credential problem Intune does not solve.
+kind: explanation
+reader: operator
 ---
 
 # Telemetry

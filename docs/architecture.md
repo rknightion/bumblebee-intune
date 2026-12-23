@@ -1,6 +1,8 @@
 ---
 title: Scan architecture
 description: Profiles, the four-daemon split, and why a single scan schedule cannot serve both detection and inventory.
+kind: explanation
+reader: operator
 ---
 
 # Scan architecture

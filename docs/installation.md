@@ -1,6 +1,8 @@
 ---
 title: Installation and upgrades
 description: Pinned, checksum-verified acquisition of the scanner binary; idempotent upgrades; and a real uninstall path.
+kind: explanation
+reader: operator
 ---
 
 # Installation and upgrades
