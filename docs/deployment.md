@@ -1,6 +1,8 @@
 ---
 title: Deployment
 description: Intune mechanics - shell scripts, custom attributes, assignment, rollout and the Graph traps that report success while doing nothing.
+kind: guide
+reader: operator
 ---
 
 # Deployment

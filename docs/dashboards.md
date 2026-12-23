@@ -1,6 +1,8 @@
 ---
 title: Dashboards
 description: Recording rules for the aggregate panels, the two ways they silently under-report, and what to put on the dashboard.
+kind: guide
+reader: operator
 ---
 
 # Dashboards

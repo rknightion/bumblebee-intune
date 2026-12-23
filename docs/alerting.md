@@ -1,6 +1,8 @@
 ---
 title: Alerting
 description: Classifying findings by what is actually installed rather than by catalog severity, and the seven rules that make up a working alert set.
+kind: explanation
+reader: operator
 ---
 
 # Alerting

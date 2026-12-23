@@ -1,6 +1,8 @@
 ---
 title: Exposure catalogs
 description: Schema coupling between the scanner and its catalogs, how to assemble a coherent set on the endpoint, and the failure that emits no records at all.
+kind: explanation
+reader: operator
 ---
 
 # Exposure catalogs

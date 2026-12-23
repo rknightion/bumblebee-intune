@@ -1,6 +1,8 @@
 ---
 title: Getting started
 description: Prerequisites, the order to deploy things in, and how to prove the deployment is actually working.
+kind: guide
+reader: operator
 ---
 
 # Getting started

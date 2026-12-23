@@ -1,6 +1,8 @@
 ---
 title: Full Disk Access
 description: The PPPC profile, why the code requirement has to be a cdhash, why you cannot test the grant over SSH, and how to prove it works.
+kind: explanation
+reader: operator
 ---
 
 # Full Disk Access
