@@ -43,8 +43,9 @@ else
   IFS=$saved_ifs
 fi
 
-ENV_FILE="/var/db/bumblebee/env"
 DB_DIR="/var/db/bumblebee"
+ENV_FILE="$DB_DIR/env"
+LOKI_TOKEN_FILE="$DB_DIR/loki-token"
 # Per-(mode,profile) summary. A single shared last_summary.json let whichever
 # daemon finished last define the Intune exposure attribute for the whole
 # host, so a live finding in one profile was masked by a clean run in another.
@@ -60,7 +61,7 @@ PROBE_DIR="$DB_DIR/probe"
 CAT_DIR="$DB_DIR/catalog/${MODE}_${PROFILE}"
 LOG_MAX_BYTES=5242880
 
-mkdir -p "$LOG_DIR" "$OSV_DIR" "$DB_DIR/catalog" "$DB_DIR/summary" "$PROBE_DIR"
+mkdir -p "$LOG_DIR"
 
 # Rotate this daemon's own log. Safe without locking now that each daemon
 # writes its own file.
@@ -68,6 +69,9 @@ if [ -f "$LOG" ]; then
   size=$(/usr/bin/stat -f '%z' "$LOG" 2>/dev/null || echo 0)
   [ "$size" -gt "$LOG_MAX_BYTES" ] && { /bin/mv -f "$LOG" "$LOG.1"; : > "$LOG"; }
 fi
+
+/usr/bin/python3 -I "$LOKI_PUSH" --check-token-file "$LOKI_TOKEN_FILE" >>"$LOG" 2>&1
+mkdir -p "$OSV_DIR" "$DB_DIR/catalog" "$DB_DIR/summary" "$PROBE_DIR"
 
 # Sweep leftovers from a previous crash (kill -9 skips the EXIT trap). Without
 # this, aborted runs accumulate multi-hundred-MB NDJSON in /var/folders.
@@ -77,8 +81,8 @@ rm -rf "$DB_DIR/catalog/.stage.${MODE}_${PROFILE}."* 2>/dev/null || true
 [ -r "$ENV_FILE" ] || { echo "$(date -u +%FT%TZ) ERROR: $ENV_FILE missing" >> "$LOG"; exit 1; }
 # shellcheck source=/dev/null
 . "$ENV_FILE"
-if [ -z "${LOKI_URL:-}" ] || [ -z "${LOKI_TOKEN:-}" ]; then
-  echo "$(date -u +%FT%TZ) ERROR: LOKI creds unset" >> "$LOG"
+if [ -z "${LOKI_URL:-}" ]; then
+  echo "$(date -u +%FT%TZ) ERROR: LOKI_URL unset" >> "$LOG"
   exit 1
 fi
 
@@ -143,10 +147,9 @@ except Exception: print(-1)' 2>/dev/null || echo -1)
 fi
 
 push_one() {
-  if [ -x "$LOKI_PUSH" ]; then
-    /usr/bin/python3 "$LOKI_PUSH" --url "$LOKI_URL" --token "$LOKI_TOKEN" \
-      --profile "$PROFILE" --mode "$MODE" --hostname "$HOSTNAME_SHORT" "$1" >>"$LOG" 2>&1 || true
-  fi
+  /usr/bin/python3 -I "$LOKI_PUSH" --url "$LOKI_URL" --token-file "$LOKI_TOKEN_FILE" \
+    --profile "$PROFILE" --mode "$MODE" --hostname "$HOSTNAME_SHORT" "$1" >>"$LOG" 2>&1 \
+    || echo "$(date -u +%FT%TZ) WARN: loki-push failed" >> "$LOG"
 }
 
 emit_health() {  # <status> [detail]
@@ -270,9 +273,7 @@ json.dump(rec, open(sys.argv[3], "w"))
     rm -f "${SUMMARY_FILE}.tmp"
     echo "$(date -u +%FT%TZ) WARN: could not persist summary for $MODE/$PROFILE" >> "$LOG"
   fi
-  /usr/bin/python3 "$LOKI_PUSH" --url "$LOKI_URL" --token "$LOKI_TOKEN" --profile "$PROFILE" \
-    --mode "$MODE" --hostname "$HOSTNAME_SHORT" "$TMP" >>"$LOG" 2>&1 \
-    || echo "$(date -u +%FT%TZ) WARN: loki-push failed (rc=$SCAN_RC)" >> "$LOG"
+  push_one "$TMP"
 else
   # Exit 2 with no output is how a rejected catalog or a bad root manifests.
   emit_health scan_no_output "rc=$SCAN_RC"

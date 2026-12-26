@@ -11,9 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = Path("src/intune/installer.sh")
 PAYLOADS = {
-    b"CAT_SELECT_PY": "catalog-select.py",
-    b"RUN": "bumblebee-run.sh",
-    b"LOKI_PY": "loki-push.py",
+    b'/bin/cat > "$CAT_SELECT_PY"': "catalog-select.py",
+    b'/bin/cat > "$RUN"': "bumblebee-run.sh",
+    b"/bin/cat": "loki-push.py",
 }
 
 
@@ -36,10 +36,10 @@ class InstallerBuild(unittest.TestCase):
         self.assertNotIn(b"@@EMBED", installer)
         subprocess.run(["sh", "-n"], input=installer, check=True, timeout=10)
 
-        for target, filename in PAYLOADS.items():
+        for command, filename in PAYLOADS.items():
             with self.subTest(filename=filename):
                 writer = re.search(
-                    rb"(?m)^/bin/cat > \"\$" + target + rb"\" <<'(?P<end>\w+)'\n"
+                    rb"(?m)^\s*" + re.escape(command) + rb" <<'(?P<end>\w+)'\n"
                     rb"(?P<payload>[\s\S]*?)^(?P=end)$",
                     installer,
                 )

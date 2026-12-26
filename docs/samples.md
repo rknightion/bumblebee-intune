@@ -47,17 +47,10 @@ settings are near the top of the generated script:
 ```sh
 PROJECT_ROOTS="/Users/*/repos"
 LOKI_URL="https://logs-prod-XXX.grafana.net/loki/api/v1/push"
-LOKI_TOKEN="__SET_ME__"
 ```
 
-!!! danger "The token is readable at rest"
-
-    Intune has no secret-vaulting for script content: whatever you put in `LOKI_TOKEN` is readable by
-    anyone with Graph read on `deviceShellScripts`, and it lands on every managed device in
-    `/var/db/bumblebee/env`.
-
-    Use a push-only, single-purpose, rotatable credential. See [the credential
-    problem](telemetry.md#the-credential-problem).
+Provision the [Loki token file](telemetry.md#the-credential-problem) separately before running
+the installer.
 
 `deploy-pppc.py` and the Grafana scripts carry organisation placeholders (`com.example.*`,
 `Example Org`) and a `<your-gcx-context>` marker.

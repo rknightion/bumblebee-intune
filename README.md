@@ -69,8 +69,8 @@ three-tier finding classification, and silent-failure alerting.
 
 ## Quick start
 
-Copy the repository, read the script comments, and replace the placeholder credentials, scan roots
-and thresholds before deploying.
+Copy the repository, read the script comments, and set the Loki URL, scan roots and thresholds
+before deploying.
 
 ```sh
 git clone https://github.com/rknightion/bumblebee-intune.git
@@ -89,19 +89,14 @@ authorises:
    ```
 
    If the build succeeds, replace the placeholders in the generated `"$installer_dir/installer.sh"`
-   (`LOKI_URL`, `LOKI_TOKEN`, `PROJECT_ROOTS`, and the exposure catalog source). Do not commit this file.
+   (`LOKI_URL`, `PROJECT_ROOTS`, and the exposure catalog source). Do not commit this file.
 2. Deploy the PPPC Full Disk Access profile derived from the pinned scanner version:
    `just pppc-deploy`
-3. Upload the generated `"$installer_dir/installer.sh"`, not the source template. Upload
+3. Before running the installer, provision the [root-only Loki token file](https://m7kni.io/bumblebee-intune/telemetry/#the-credential-problem).
+   Upload the generated `"$installer_dir/installer.sh"`, not the source template. Upload
    `src/intune/attribute-exposure.sh` and `src/intune/attribute-scan-summary.sh` too, and assign all
    three scripts to managed Macs (keep `src/intune/uninstall.sh` unassigned).
 4. Dry-run and apply the Grafana recording and alert rules (`just alerts-plan <your-gcx-context>`).
-
-> [!IMPORTANT]
-> Intune has no secret-vaulting for script content. The Loki token you put in `installer.sh` is
-> readable by anyone with Graph read on `deviceShellScripts` and lands on every managed device. Use a
-> push-only, single-purpose, rotatable credential, and read
-> [Telemetry](https://m7kni.io/bumblebee-intune/telemetry/#the-credential-problem) first.
 
 ## What is here
 
@@ -113,9 +108,9 @@ src/
   grafana/    recording rules, alert rules, and a drift check for the tier model
 ```
 
-`src/` is the deployment, not an illustration of it - the same scripts, with credentials, scan roots
-and organisation names replaced by placeholders. POSIX `sh` and stdlib Python 3 on the endpoint; no
-third-party runtime dependencies.
+`src/` is the deployment, not an illustration of it. It uses placeholders for the endpoint URL,
+scan roots and organisation names. POSIX `sh` and stdlib Python 3 on the endpoint; no third-party
+runtime dependencies.
 
 ## Start here
 

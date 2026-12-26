@@ -1,5 +1,7 @@
 """Exercise the LaunchDaemon wrapper with a scanner that records its arguments."""
 
+import json
+import os
 import plistlib
 import subprocess
 import tempfile
@@ -24,31 +26,123 @@ class ScanArguments(unittest.TestCase):
         ):
             script = script.replace(path, f".{path}")
         (self.work / "run.sh").write_text(script)
-        db = self.work / "var/db/bumblebee"
-        db.mkdir(parents=True)
-        (db / "env").write_text("LOKI_URL=unused\nLOKI_TOKEN=unused\n")
+        self.db = self.work / "var/db/bumblebee"
+        self.db.mkdir(parents=True, mode=0o700)
+        (self.db / "env").write_text("LOKI_URL=https://fixture.invalid/push\n")
+        self.token_file = self.db / "loki-token"
+        self.token_file.write_text("test-only-value\n")
+        self.token_file.chmod(0o600)
         lib = self.work / "usr/local/libexec/bumblebee"
         (lib / "bin").mkdir(parents=True)
         (lib / "catalog-select.py").write_text(
             'import os, sys\nos.mkdir(sys.argv[2])\nprint("{}")\n'
         )
-        scanner = lib / "bin/bumblebee"
-        scanner.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n")
-        scanner.chmod(0o755)
+        # Run the real shipper with synthetic ownership and a network boundary stub.
+        shipper = Path(__file__).with_name("loki-push.py").resolve()
+        (lib / "loki-push.py").write_text(
+            f"""import gzip, io, json, os, runpy, sys, urllib.error, urllib.request
+from http import HTTPStatus
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+def send(req, timeout):
+    payload = json.loads(gzip.decompress(req.data))
+    with open("requests", "a") as capture:
+        print(json.dumps({{"url": req.full_url, "argv": sys.argv[1:],
+                           "authenticated": req.get_header("Authorization") == "Bearer test-only-value",
+                           "forwarded_auth": "Authorization" in req.headers,
+                           "payload": payload}}), file=capture)
+    if payload["streams"][0]["stream"]["record_type"] == "catalog_health":
+        raise urllib.error.HTTPError(req.full_url, 400, "test error", None, io.BytesIO(b"test-only-value"))
+    return nullcontext(SimpleNamespace(status=HTTPStatus.NO_CONTENT))
+
+urllib.request.urlopen = send
+shipper = runpy.run_path({str(shipper)!r})
+shipper["load_token"].__globals__["ROOT_UID"] = os.getuid()
+sys.exit(shipper["main"]())
+"""
+        )
+        self.scanner = lib / "bin/bumblebee"
+        self.scanner.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n"
+            'while [ "$#" -gt 1 ] && [ "$1" != --output-file ]; do shift; done\n'
+            'if [ -f fixture.ndjson ] && [ "${2:-/dev/null}" != /dev/null ]; then\n'
+            '  cat fixture.ndjson > "$2"\n'
+            "fi\n"
+        )
+        self.scanner.chmod(0o755)
         (self.work / "bin").mkdir()
         hostname = self.work / "bin/hostname"
         hostname.write_text("#!/bin/sh\necho test\n")
         hostname.chmod(0o755)
 
-    def scan(self, *args):
-        subprocess.run(
+    def run_wrapper(self, *args, check=True):
+        return subprocess.run(
             ["/bin/sh", "run.sh", *args],
             cwd=self.work,
             env={"TMPDIR": str(self.work)},
             timeout=10,
-            check=True,
+            check=check,
+            capture_output=True,
+            text=True,
         )
+
+    def scan(self, *args):
+        self.run_wrapper(*args)
         return (self.work / "args").read_text().splitlines()
+
+    def test_ships_scan_and_health_records_from_protected_token_file(self):
+        log = self.work / "var/log/bumblebee/run-findings-project.err"
+        fixture = self.work / "fixture.ndjson"
+        for has_output in (True, False):
+            with self.subTest(has_output=has_output):
+                if has_output:
+                    fixture.write_text(
+                        '{"record_type":"finding"}\n{"record_type":"scan_summary","status":"complete"}\n'
+                    )
+                else:
+                    fixture.unlink()
+                result = self.run_wrapper("findings", "project", "15m")
+                sent = self.work / "requests"
+                records = {}
+                for line in sent.read_text().splitlines():
+                    request = json.loads(line)
+                    self.assertTrue(request["authenticated"])
+                    self.assertFalse(request["forwarded_auth"])
+                    self.assertEqual(request["url"], "https://fixture.invalid/push")
+                    self.assertNotIn("test-only-value", " ".join(request["argv"]))
+                    stream = request["payload"]["streams"][0]
+                    records[stream["stream"]["record_type"]] = json.loads(stream["values"][0][1])
+                sent.unlink()
+                expected = {"finding", "scan_summary"} if has_output else {"agent_health"}
+                self.assertEqual(set(records), expected | {"catalog_health"})
+                if has_output:
+                    summary = json.loads((self.db / "summary/findings_project.json").read_text())
+                    self.assertEqual(summary["status"], "complete")
+                    self.assertEqual(records["scan_summary"]["status"], "complete")
+                else:
+                    self.assertEqual(records["agent_health"]["status"], "scan_no_output")
+                self.assertIn("status=400", log.read_text())
+                self.assertNotIn("test-only-value", log.read_text() + result.stderr + result.stdout)
+
+    def test_rejects_unsafe_token_before_scan_or_ship(self):
+        for state in ("empty", "multiline", "unprotected-directory", "fifo"):
+            with self.subTest(state=state):
+                if state == "empty":
+                    self.token_file.write_text("")
+                elif state == "multiline":
+                    self.token_file.write_text("test-only-value\nsecond-line\n")
+                elif state == "unprotected-directory":
+                    self.token_file.write_text("test-only-value\n")
+                    self.db.chmod(0o750)
+                else:
+                    self.db.chmod(0o700)
+                    self.token_file.unlink()
+                    os.mkfifo(self.token_file, 0o600)
+                result = self.run_wrapper("findings", "project", "15m", check=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertFalse((self.work / "args").exists())
+                self.assertFalse((self.work / "requests").exists())
 
     def test_project_plists_defer_each_pattern_until_scan_time(self):
         (self.work / "one/repos").mkdir(parents=True)

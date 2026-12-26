@@ -30,14 +30,9 @@ in a root context.
 
 ## Pinned tarball, verified, root-owned throughout
 
-```sh
-BUMBLEBEE_VERSION="0.1.2"
-BUMBLEBEE_SHA256_ARM64="0535aefeb6d1bdc2b4f44e393c5da385c95ac63c7c8f0bcee01b054d688bdab5"
-BUMBLEBEE_SHA256_AMD64="ea7f0ea303f712f3073ddb0f9fc0b368692ec1eee581b9a5d069ed986db2b433"
-BUMBLEBEE_BASE_URL="https://github.com/perplexityai/bumblebee/releases/download"
-```
-
-Checksums come from the release's own `checksums.txt`. The install sequence:
+The [installer template](https://github.com/rknightion/bumblebee-intune/blob/main/src/intune/installer.sh)
+sets the version and both macOS archive pins. Checksums come from the release's `checksums.txt`.
+The install sequence:
 
 1. Pick the arch, build the tarball URL from the pinned version
 2. Download into a `0700` working directory under `/var/db/bumblebee`
@@ -58,19 +53,8 @@ not a reason to leave a fleet unscanned, and the next cycle retries.
 
 ## Upgrades are the same code path
 
-An upgrade is a three-line edit:
-
-```diff
--BUMBLEBEE_VERSION="0.1.2"
--BUMBLEBEE_SHA256_ARM64="0535aefe..."
--BUMBLEBEE_SHA256_AMD64="ea7f0ea3..."
-+BUMBLEBEE_VERSION="0.1.3"
-+BUMBLEBEE_SHA256_ARM64="<from checksums.txt>"
-+BUMBLEBEE_SHA256_AMD64="<from checksums.txt>"
-```
-
-plus a bump of `INSTALL_VERSION`, which is the marker that decides whether the wrapper, helpers and
-daemon plists get rewritten.
+Update `BUMBLEBEE_VERSION` and both macOS archive pins together. Bump `INSTALL_VERSION` to refresh
+the wrapper, helpers and daemon plists.
 
 The installer is idempotent. It skips the download entirely when the staged binary is already the
 pinned version **and still runs**:
@@ -130,7 +114,8 @@ telemetry so [version skew is visible](silent-failures.md#alert-coverage-silentl
     .bumblebee.version
 /usr/local/bin/bumblebee-run    the wrapper the daemons invoke
 /var/db/bumblebee/              0700  env file, catalogs, summaries, probe
-    env                         0600  credentials
+    env                         0600  endpoint URL and catalog settings
+    loki-token                  separately provisioned; see Telemetry
     summary/${MODE}_${PROFILE}.json
     catalog/${MODE}_${PROFILE}/
     osv/                        shared upstream catalog cache
@@ -155,7 +140,7 @@ It must:
   installer.
 - Kill any in-flight scan.
 - Remove the staged tree, the wrapper, the daemon plists and the logs.
-- **Overwrite the env file before unlinking it.** It contains a credential.
+- Remove the state directory, including the [Loki token file](telemetry.md#the-credential-problem).
 
 !!! warning "Leave the uninstaller unassigned"
 

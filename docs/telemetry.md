@@ -1,6 +1,6 @@
 ---
 title: Telemetry
-description: Record shapes, shipping NDJSON to Loki, what fleet-wide inventory actually costs, and the credential problem Intune does not solve.
+description: Record shapes, shipping NDJSON to Loki, inventory costs, and the Loki token file required on each endpoint.
 kind: explanation
 reader: operator
 ---
@@ -113,25 +113,15 @@ the tier from `source_type` and `root_kind` instead.
 
 ## The credential problem
 
-**Intune has no secret-vaulting for script content.** The Loki token is embedded in the script body,
-which means:
+Before running the installer, provision `/var/db/bumblebee/loki-token` separately. Use a push-only,
+single-purpose credential. Keep the value out of scripts, launchd plists, configuration and command
+arguments. Set the destination with `LOKI_URL`, not in the token file.
 
-- Anyone with Graph read on `deviceShellScripts` can read it.
-- It lands on every managed device in `/var/db/bumblebee/env`.
+The parent directory must be owned by root with mode `0700`. The file must be a root-owned regular
+file with mode `0600` or `0400`. Neither may be a symlink or have an access control list. The file
+must have exactly one hard link and contain the bearer value on one non-empty line of printable
+ASCII with no spaces, optionally ending with a newline.
 
-There is no way around this within Intune. The script has to authenticate and Intune has nowhere to
-hide the secret. So make the credential boring to steal:
-
-- **Push-only.** It can write logs and read nothing.
-- **Single-purpose and single-stack**, so revoking it affects one thing.
-- **Rotatable on a schedule** you actually keep, since you must assume it is compromised eventually.
-- `0600`, root-owned, and **overwritten before unlink** by the uninstaller.
-
-State this plainly in your own documentation rather than letting a reader assume the token is
-protected. A reference implementation that quietly embeds a credential teaches the wrong lesson.
-
-If your backend supports it, prefer an ingest token scoped to a single label set. If you need
-something stronger, the honest answer is that the credential has to come from somewhere other than an
-Intune script - a configuration profile with a managed keychain item, or a bootstrap that exchanges a
-device identity for a short-lived token. Both are more moving parts than most fleets want for a log
-push.
+The installer and scheduled wrapper stop when the file is missing or unsafe. The shipper checks the
+file again before each push invocation. To rotate the credential, replace the file atomically with
+the same permissions. No installer rebuild is needed for a rotation.
