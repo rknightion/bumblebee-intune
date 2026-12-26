@@ -49,7 +49,7 @@
 # throughput target.
 set -eu
 
-INSTALL_VERSION="2026-08-12-servermode-004"
+INSTALL_VERSION="2026-12-26-project-roots-005"
 
 # --- pinned scanner release ---------------------------------------------
 # Bump these three together. SHA256s come from the release's checksums.txt:
