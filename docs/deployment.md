@@ -60,7 +60,7 @@ finding | clean_partial | clean | stale | pending_scan | not_installed | parse_e
 ```
 
 **Scan summary** - one line of detail inside the 5,000-character attribute limit: status, profile,
-counts, duration, scanner version, and the oldest scan time across profiles.
+counts, duration, scanner and installed versions, and the oldest scan time across profiles.
 
 Both read **every** per-`(mode, profile)` summary and report the **worst** case. Findings are summed,
 degraded state is sticky, and the *oldest* scan time is reported so a profile that has quietly

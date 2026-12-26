@@ -134,6 +134,23 @@ class TestCatalogSelect(unittest.TestCase):
         self.assertEqual(s["staged"], 2, "a name collision must not silently drop a catalog")
         self.assertEqual(len(os.listdir(out)), 2)
 
+    def test_validate_mode_checks_selector_rules(self):
+        good = write_catalog(os.path.join(self.tmp, "good.json"), "0.1.0", 2)
+        empty = write_catalog(os.path.join(self.tmp, "empty.json"), "0.1.0", 0)
+        unsupported = write_catalog(os.path.join(self.tmp, "future.json"), "9.9.9", 2)
+        err_obj = os.path.join(self.tmp, "err.json")
+        with open(err_obj, "w", encoding="utf-8") as fh:
+            json.dump({"error": "rate limit"}, fh)
+        for path, expected_rc in ((good, 0), (empty, 1), (unsupported, 1), (err_obj, 1)):
+            with self.subTest(path=os.path.basename(path)):
+                proc = subprocess.run(
+                    [sys.executable, SCRIPT, "--validate", path],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(proc.returncode, expected_rc)
+
 
 if __name__ == "__main__":
     unittest.main()

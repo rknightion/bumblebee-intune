@@ -28,21 +28,60 @@ if [ "$(id -u)" -ne 0 ]; then
   log "ERROR: must run as root (got uid=$(id -u))"; exit 1
 fi
 
+# Unload a LaunchDaemon if present. Returns 0 when unloaded, 2 when not loaded,
+# and 1 if still loaded after bootout (allowing for async unload or an
+# already-exited job).
+bootout_if_loaded() {
+  _label="$1"
+  /bin/launchctl print "system/$_label" >/dev/null 2>&1 || return 2
+  if /bin/launchctl bootout "system/$_label" 2>/dev/null; then
+    _tries=0
+    while /bin/launchctl print "system/$_label" >/dev/null 2>&1; do
+      [ "$_tries" -ge 5 ] && return 1
+      _tries=$((_tries + 1))
+      sleep 1
+    done
+    return 0
+  fi
+  /bin/launchctl print "system/$_label" >/dev/null 2>&1 || return 0
+  return 1
+}
+
 # 1. Stop and unload the daemons first, so nothing is mid-scan while we delete
 #    the binary underneath it.
+failed_labels=""
 for l in $LABELS; do
-  if /bin/launchctl print "system/$l" >/dev/null 2>&1; then
-    /bin/launchctl bootout "system/$l" 2>/dev/null || true
-    log "booted out $l"
-  fi
-  /bin/rm -f "$DAEMON_DIR/$l.plist"
+  rc=0
+  bootout_if_loaded "$l" || rc=$?
+  case "$rc" in
+    0)
+      log "booted out $l"
+      /bin/rm -f "$DAEMON_DIR/$l.plist"
+      ;;
+    2)
+      /bin/rm -f "$DAEMON_DIR/$l.plist"
+      ;;
+    *)
+      log "ERROR: $l is still loaded after bootout"
+      failed_labels="$failed_labels $l"
+      ;;
+  esac
 done
+
+if [ -n "$failed_labels" ]; then
+  log "ERROR: failed to boot out LaunchDaemon(s):$failed_labels; aborting uninstall"
+  exit 1
+fi
 
 # 2. Give any in-flight scan a moment to notice, then stop it.
 if /usr/bin/pgrep -f "$STAGE_DIR/bin/bumblebee" >/dev/null 2>&1; then
   /usr/bin/pkill -f "$STAGE_DIR/bin/bumblebee" 2>/dev/null || true
   sleep 2
   /usr/bin/pkill -9 -f "$STAGE_DIR/bin/bumblebee" 2>/dev/null || true
+  if remaining=$(/usr/bin/pgrep -f "$STAGE_DIR/bin/bumblebee" 2>/dev/null) && [ -n "$remaining" ]; then
+    log "ERROR: scan process still running after SIGKILL (pids: $(printf '%s' "$remaining" | /usr/bin/tr '\n' ' '))"
+    exit 1
+  fi
   log "terminated running scans"
 fi
 

@@ -50,7 +50,7 @@
 # throughput target.
 set -eu
 
-INSTALL_VERSION="2026-12-26-release-pin-007"
+INSTALL_VERSION="2026-12-26-endpoint-hardening-008"
 
 # --- pinned scanner release ---------------------------------------------
 # Bump these three together. SHA256s come from the release's checksums.txt:
@@ -251,13 +251,41 @@ EOF
 umask 022
 
 # --- idempotency gate ---
+helpers_ready() {
+  [ -f "$RUN" ] && [ -x "$RUN" ] &&
+  [ -f "$CAT_SELECT_PY" ] && [ -x "$CAT_SELECT_PY" ] &&
+  [ -f "$LOKI_PY" ] && [ -x "$LOKI_PY" ]
+}
+plists_ready() {
+  for l in $LABELS; do
+    [ -f "$DAEMON_DIR/$l.plist" ] || return 1
+  done
+  /usr/bin/python3 - "$DAEMON_DIR" "$FINDINGS_INTERVAL" <<'PY'
+import os, plistlib, sys
+daemon_dir, want = sys.argv[1], int(sys.argv[2])
+for label in ("com.bumblebee.findings-baseline", "com.bumblebee.findings-project"):
+    try:
+        with open(os.path.join(daemon_dir, f"{label}.plist"), "rb") as fh:
+            doc = plistlib.load(fh)
+    except Exception:
+        raise SystemExit(1)
+    if not isinstance(doc, dict) or doc.get("StartInterval") != want:
+        raise SystemExit(1)
+PY
+}
 daemons_loaded() {
   for l in $LABELS; do /bin/launchctl print "system/$l" >/dev/null 2>&1 || return 1; done
   return 0
 }
-if [ -f "$VERSION_FILE" ] && [ "$(cat "$VERSION_FILE" 2>/dev/null)" = "$INSTALL_VERSION" ] && daemons_loaded; then
+if [ -f "$VERSION_FILE" ] && [ "$(cat "$VERSION_FILE" 2>/dev/null)" = "$INSTALL_VERSION" ] &&
+   helpers_ready && plists_ready && daemons_loaded; then
   log "artifacts already at $INSTALL_VERSION and daemons loaded; binary/catalogs refreshed, done"; exit 0
 fi
+
+# Invalidate any prior completion marker before writing helpers/plists or
+# reloading daemons so a mid-repair failure cannot leave a matching marker
+# that causes the next run to short-circuit on stale loaded jobs.
+/bin/rm -f "$VERSION_FILE"
 
 # --- catalog-select.py (schema-coherent catalog staging) ---
 /bin/cat > "$CAT_SELECT_PY" <<'PYTHON_EOF_BUMBLEBEE_CATSELECT'
@@ -316,11 +344,12 @@ set +f
 # excludes.
 #
 # RunAtLoad MUST stay `yes`, and it matters more once the interval can be raised:
-# this installer boots out and re-bootstraps all four daemons on EVERY run, and
-# Intune runs it daily, so each reload resets the StartInterval countdown. With
-# RunAtLoad=no, a daemon whose interval is >= the installer cadence can be starved
-# indefinitely and simply never scan. RunAtLoad is what guarantees roughly one
-# findings scan per installer cycle whatever the interval is.
+# whenever the installer updates artifacts, applies a changed StartInterval, or
+# repairs missing files, it boots out and re-bootstraps all four daemons,
+# resetting the StartInterval countdown. With RunAtLoad=no, a daemon whose
+# interval is >= the reload cadence can be starved during rollouts or wait a full
+# cycle after every update. RunAtLoad guarantees a scan runs on load whatever
+# the interval is.
 emit_plist com.bumblebee.findings-baseline  findings  baseline 10m "$FINDINGS_INTERVAL" yes \
   -- --exclude pkg/mod --exclude .cargo/registry
 emit_plist com.bumblebee.findings-project   findings  project  15m "$FINDINGS_INTERVAL" yes \
@@ -331,19 +360,46 @@ emit_plist com.bumblebee.inventory-project  inventory project  30m 86400 no \
   "$@"
 
 # --- clean up legacy daemons, then (re)load the four ---
-for l in $OLD_LABELS; do
-  if /bin/launchctl print "system/$l" >/dev/null 2>&1; then
-    /bin/launchctl bootout "system/$l" 2>/dev/null || true
+# Unload a LaunchDaemon if loaded, re-checking launchctl print after bootout
+# so an already-exited job succeeds and an async unload gets a brief wait.
+bootout_label() {
+  _label="$1"
+  /bin/launchctl print "system/$_label" >/dev/null 2>&1 || return 0
+  if /bin/launchctl bootout "system/$_label" 2>/dev/null; then
+    _tries=0
+    while /bin/launchctl print "system/$_label" >/dev/null 2>&1; do
+      [ "$_tries" -ge 5 ] && return 1
+      _tries=$((_tries + 1))
+      sleep 1
+    done
+    return 0
   fi
-  /bin/rm -f "$DAEMON_DIR/$l.plist"
+  /bin/launchctl print "system/$_label" >/dev/null 2>&1 || return 0
+  return 1
+}
+
+failed_labels=""
+for l in $OLD_LABELS; do
+  if bootout_label "$l"; then
+    /bin/rm -f "$DAEMON_DIR/$l.plist"
+  else
+    log "ERROR: legacy daemon $l is still loaded after bootout"
+    failed_labels="$failed_labels $l"
+  fi
 done
 for l in $LABELS; do
-  if /bin/launchctl print "system/$l" >/dev/null 2>&1; then
-    /bin/launchctl bootout "system/$l" 2>/dev/null || true
+  if bootout_label "$l"; then
+    /bin/launchctl bootstrap system "$DAEMON_DIR/$l.plist"
+    log "loaded $l"
+  else
+    log "ERROR: daemon $l is still loaded after bootout"
+    failed_labels="$failed_labels $l"
   fi
-  /bin/launchctl bootstrap system "$DAEMON_DIR/$l.plist"
-  log "loaded $l"
 done
+if [ -n "$failed_labels" ]; then
+  log "ERROR: failed to boot out LaunchDaemon(s):$failed_labels; leaving install incomplete"
+  exit 1
+fi
 
 # Retire the single shared summary file the pre-split wrapper wrote. All four
 # daemons used to overwrite it, so the Intune exposure attribute reported
