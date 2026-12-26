@@ -50,7 +50,7 @@
 # throughput target.
 set -eu
 
-INSTALL_VERSION="2026-12-26-release-pin-007"
+INSTALL_VERSION="2026-12-26-endpoint-hardening-008"
 
 # --- pinned scanner release ---------------------------------------------
 # Bump these three together. SHA256s come from the release's checksums.txt:
@@ -251,11 +251,34 @@ EOF
 umask 022
 
 # --- idempotency gate ---
+helpers_ready() {
+  [ -f "$RUN" ] && [ -x "$RUN" ] &&
+  [ -f "$CAT_SELECT_PY" ] && [ -x "$CAT_SELECT_PY" ] &&
+  [ -f "$LOKI_PY" ] && [ -x "$LOKI_PY" ]
+}
+plists_ready() {
+  for l in $LABELS; do
+    [ -f "$DAEMON_DIR/$l.plist" ] || return 1
+  done
+  /usr/bin/python3 - "$DAEMON_DIR" "$FINDINGS_INTERVAL" <<'PY'
+import os, plistlib, sys
+daemon_dir, want = sys.argv[1], int(sys.argv[2])
+for label in ("com.bumblebee.findings-baseline", "com.bumblebee.findings-project"):
+    try:
+        with open(os.path.join(daemon_dir, f"{label}.plist"), "rb") as fh:
+            doc = plistlib.load(fh)
+    except Exception:
+        raise SystemExit(1)
+    if not isinstance(doc, dict) or doc.get("StartInterval") != want:
+        raise SystemExit(1)
+PY
+}
 daemons_loaded() {
   for l in $LABELS; do /bin/launchctl print "system/$l" >/dev/null 2>&1 || return 1; done
   return 0
 }
-if [ -f "$VERSION_FILE" ] && [ "$(cat "$VERSION_FILE" 2>/dev/null)" = "$INSTALL_VERSION" ] && daemons_loaded; then
+if [ -f "$VERSION_FILE" ] && [ "$(cat "$VERSION_FILE" 2>/dev/null)" = "$INSTALL_VERSION" ] &&
+   helpers_ready && plists_ready && daemons_loaded; then
   log "artifacts already at $INSTALL_VERSION and daemons loaded; binary/catalogs refreshed, done"; exit 0
 fi
 
@@ -316,11 +339,12 @@ set +f
 # excludes.
 #
 # RunAtLoad MUST stay `yes`, and it matters more once the interval can be raised:
-# this installer boots out and re-bootstraps all four daemons on EVERY run, and
-# Intune runs it daily, so each reload resets the StartInterval countdown. With
-# RunAtLoad=no, a daemon whose interval is >= the installer cadence can be starved
-# indefinitely and simply never scan. RunAtLoad is what guarantees roughly one
-# findings scan per installer cycle whatever the interval is.
+# whenever the installer updates artifacts, applies a changed StartInterval, or
+# repairs missing files, it boots out and re-bootstraps all four daemons,
+# resetting the StartInterval countdown. With RunAtLoad=no, a daemon whose
+# interval is >= the reload cadence can be starved during rollouts or wait a full
+# cycle after every update. RunAtLoad guarantees a scan runs on load whatever
+# the interval is.
 emit_plist com.bumblebee.findings-baseline  findings  baseline 10m "$FINDINGS_INTERVAL" yes \
   -- --exclude pkg/mod --exclude .cargo/registry
 emit_plist com.bumblebee.findings-project   findings  project  15m "$FINDINGS_INTERVAL" yes \

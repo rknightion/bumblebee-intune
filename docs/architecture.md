@@ -106,11 +106,11 @@ Run as root LaunchDaemons in the system domain:
 <key>Nice</key><integer>10</integer>
 ```
 
-**`RunAtLoad` is load-bearing, and more so once you raise the interval.** The installer boots out and
-re-bootstraps all four daemons on every run, and Intune runs it daily - so each reload resets the
-`StartInterval` countdown. With `RunAtLoad=no`, a daemon whose interval is at or above the installer
-cadence can be starved indefinitely and simply never scan. `RunAtLoad` is what guarantees roughly one
-scan per installer cycle whatever the interval is.
+**`RunAtLoad` is load-bearing, and more so once you raise the interval.** Whenever the installer
+updates artifacts, applies a changed `StartInterval`, or repairs missing files, it boots out and
+re-bootstraps all four daemons, which resets the `StartInterval` countdown. With `RunAtLoad=no`,
+a daemon whose interval is at or above the reload cadence can be starved during rollouts or wait a
+full cycle after every update. `RunAtLoad` guarantees a scan runs on load whatever the interval is.
 
 - **root + `--all-users`** is what makes this a fleet control rather than a per-user tool. A LaunchAgent
   only runs when someone is logged in and only sees that user.
