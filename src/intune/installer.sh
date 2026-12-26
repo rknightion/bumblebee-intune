@@ -282,6 +282,11 @@ if [ -f "$VERSION_FILE" ] && [ "$(cat "$VERSION_FILE" 2>/dev/null)" = "$INSTALL_
   log "artifacts already at $INSTALL_VERSION and daemons loaded; binary/catalogs refreshed, done"; exit 0
 fi
 
+# Invalidate any prior completion marker before writing helpers/plists or
+# reloading daemons so a mid-repair failure cannot leave a matching marker
+# that causes the next run to short-circuit on stale loaded jobs.
+/bin/rm -f "$VERSION_FILE"
+
 # --- catalog-select.py (schema-coherent catalog staging) ---
 /bin/cat > "$CAT_SELECT_PY" <<'PYTHON_EOF_BUMBLEBEE_CATSELECT'
 @@EMBED:catalog-select.py@@

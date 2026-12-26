@@ -321,6 +321,43 @@ class InstallerIdempotencyAndBootout(unittest.TestCase):
             self.assertEqual(res2.returncode, 0, res2.stderr)
             self.assertNotIn("bootstrap", (work / "launchctl.log").read_text())
 
+    def test_failed_interval_drift_repair_invalidates_completion_marker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            script, install_ver, _ = setup_installer_sandbox(work, self.built_installer)
+            prefs = work / "preferences"
+            prefs.mkdir()
+            (prefs / "com.example.servermode.plist").write_bytes(
+                plistlib.dumps({"BumblebeeFindingsIntervalSeconds": 86400})
+            )
+            (work / "fail_bootout/com.bumblebee.findings-project").touch()
+
+            # Run 1: plist is updated on disk, bootout fails -> exit non-zero and clear marker.
+            res1 = run_sh(work, script)
+            self.assertNotEqual(res1.returncode, 0, res1.stderr)
+            self.assertIn("com.bumblebee.findings-project", res1.stderr)
+            doc = plistlib.loads(
+                (work / "daemons/com.bumblebee.findings-project.plist").read_bytes()
+            )
+            self.assertEqual(doc["StartInterval"], 86400)
+            self.assertFalse((work / "db/install.version").exists())
+
+            # Run 2: once bootout can succeed, installer must NOT short-circuit; it retries reload.
+            (work / "fail_bootout/com.bumblebee.findings-project").unlink()
+            (work / "launchctl.log").unlink()
+            res2 = run_sh(work, script)
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            log2 = (work / "launchctl.log").read_text()
+            self.assertIn("bootout system/com.bumblebee.findings-project", log2)
+            self.assertIn("bootstrap system ./daemons/com.bumblebee.findings-project.plist", log2)
+            self.assertEqual((work / "db/install.version").read_text().strip(), install_ver)
+
+            # Run 3: after marker is restored and all reloads succeeded, next run short-circuits.
+            (work / "launchctl.log").unlink()
+            res3 = run_sh(work, script)
+            self.assertEqual(res3.returncode, 0, res3.stderr)
+            self.assertNotIn("bootstrap", (work / "launchctl.log").read_text())
+
     def test_uninstall_bootout_verification(self):
         uninstall_raw = UNINSTALL.read_text()
         replacements = {
