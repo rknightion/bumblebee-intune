@@ -10,6 +10,40 @@ setup:
     @command -v shellcheck >/dev/null || (echo "shellcheck not found - brew install shellcheck (macOS) or apt install shellcheck (Linux CI)" && exit 1)
     uv sync --locked
 
+# write the uploadable Intune installer to stdout
+[script('uv', 'run', '--locked', 'python')]
+build-installer:
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    installer = Path("src/intune/installer.sh").read_bytes()
+    for name in ("catalog-select.py", "bumblebee-run.sh", "loki-push.py"):
+        slot = f"\n@@EMBED:{name}@@\n".encode("ascii")
+        if installer.count(slot) != 1:
+            sys.exit(f"Expected exactly one embed marker for {name}")
+        before, after = installer.split(slot)
+        delimiter = after.split(b"\n", 1)[0]
+        if not delimiter or not before.endswith(b" <<'" + delimiter + b"'"):
+            sys.exit(f"Expected a quoted here-document for {name}")
+
+        source = Path("src/endpoint") / name
+        try:
+            payload = source.read_bytes()
+        except OSError as error:
+            sys.exit(f"{source}: {error.strerror}")
+        if payload and not payload.endswith(b"\n"):
+            sys.exit(f"{source}: missing final newline")
+        if delimiter in payload.split(b"\n"):
+            sys.exit(f"{source}: contains its here-document delimiter")
+        installer = before + b"\n" + payload + after
+
+    if b"@@EMBED" in installer:
+        sys.exit("Unreplaced embed marker in installer")
+    if subprocess.run(["sh", "-n"], input=installer, check=False, timeout=10).returncode:
+        sys.exit("Built installer failed sh -n")
+    sys.stdout.buffer.write(installer)
+
 # format the justfile and project Python in place
 [group('check')]
 fmt:

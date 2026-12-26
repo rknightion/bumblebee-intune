@@ -82,13 +82,19 @@ just test
 Deployment order matters - the PPPC Full Disk Access profile must be in place before the binary it
 authorises:
 
-1. Replace the placeholders in `src/intune/installer.sh` (`LOKI_URL`, `LOKI_TOKEN`, `PROJECT_ROOTS`,
-   and the exposure catalog source).
+1. Build the installer into a private temporary directory:
+
+   ```sh
+   installer_dir=$(mktemp -d) && just build-installer > "$installer_dir/installer.sh"
+   ```
+
+   If the build succeeds, replace the placeholders in the generated `"$installer_dir/installer.sh"`
+   (`LOKI_URL`, `LOKI_TOKEN`, `PROJECT_ROOTS`, and the exposure catalog source). Do not commit this file.
 2. Deploy the PPPC Full Disk Access profile derived from the pinned scanner version:
    `just pppc-deploy`
-3. Upload `src/intune/installer.sh`, `src/intune/attribute-exposure.sh`, and
-   `src/intune/attribute-scan-summary.sh` to Intune and assign to managed Macs (keep
-   `src/intune/uninstall.sh` unassigned).
+3. Upload the generated `"$installer_dir/installer.sh"`, not the source template. Upload
+   `src/intune/attribute-exposure.sh` and `src/intune/attribute-scan-summary.sh` too, and assign all
+   three scripts to managed Macs (keep `src/intune/uninstall.sh` unassigned).
 4. Dry-run and apply the Grafana recording and alert rules (`just alerts-plan <your-gcx-context>`).
 
 > [!IMPORTANT]
