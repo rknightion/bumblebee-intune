@@ -49,7 +49,7 @@
 # throughput target.
 set -eu
 
-INSTALL_VERSION="2026-08-12-servermode-004"
+INSTALL_VERSION="2026-12-26-project-roots-005"
 
 # --- pinned scanner release ---------------------------------------------
 # Bump these three together. SHA256s come from the release's checksums.txt:
@@ -307,6 +307,13 @@ emit_plist() {
   /usr/sbin/chown root:wheel "$plist"; /bin/chmod 644 "$plist"
 }
 
+# Split the space-separated roots, but leave glob expansion to each scan so
+# the daemons pick up directories created after installation.
+set -f
+# shellcheck disable=SC2086
+set -- $PROJECT_ROOTS
+set +f
+
 # findings: every $FINDINGS_INTERVAL (4h default), RunAtLoad. Fast + bounded --
 # the dependency caches are excluded here and covered by the daily inventory pass
 # instead. `--` marks the end of scan roots so the wrapper can tell roots from
@@ -321,11 +328,11 @@ emit_plist() {
 emit_plist com.bumblebee.findings-baseline  findings  baseline 10m "$FINDINGS_INTERVAL" yes \
   -- --exclude pkg/mod --exclude .cargo/registry
 emit_plist com.bumblebee.findings-project   findings  project  15m "$FINDINGS_INTERVAL" yes \
-  "$PROJECT_ROOTS"
+  "$@"
 # inventory: daily, full sweep including the caches, generous budget.
 emit_plist com.bumblebee.inventory-baseline inventory baseline 45m 86400 no
 emit_plist com.bumblebee.inventory-project  inventory project  30m 86400 no \
-  "$PROJECT_ROOTS"
+  "$@"
 
 # --- clean up legacy daemons, then (re)load the four ---
 for l in $OLD_LABELS; do
