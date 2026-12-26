@@ -7,8 +7,8 @@ tracker: github
 landing: pr
 
 Public reference deployment: the scripts are the deliverable and the tenant is not a test rig. No
-real tenant, device, user or Grafana identifier in any tracked file or loop artifact. `just check`
-is `fmt-check lint typecheck test docs-check`; it does not run `tier-check`. There is no `just ci` recipe.
+real tenant, device, user or Grafana identifier in any tracked file or loop artifact. CI runs the
+`just check` gate. There is no `just ci` recipe.
 Issues are public: no tenant, device, user or Grafana identifier in any issue, pull request or doc.
 
 The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (maintainers only).
@@ -31,11 +31,9 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
   checkout. A change to it lands all four or none; a partial edit makes alerts and dashboard
   classify the same finding differently, silently. An omission fails safe (a false critical), which
   never justifies a partial edit.
-- `src/grafana/check-tier-consistency.py` is the guard for that rule and is broken: it loads
-  `bumblebee_alerts.py` and `bumblebee_recording_rules.yaml`, which this repo names `alert-rules.py`
-  and `recording-rules.yaml`, so it raises `FileNotFoundError`. The port from a `deploy/` layout
-  left stale names behind (its docstrings and `src/endpoint/test_catalog_select.py` still say run
-  from `deploy/`). When touching a ported file, grep for its old name as well as its new one.
+- `just check` runs `tier-check` to compare all in-repo copies. It reports the external dashboard
+  as unchecked. When changing the list, pass the Git-Sync dashboard path to
+  `just tier-check --dashboard` to check that copy too.
 - `docs.toml` nav is strict at the hub (`m7kni/m7kni-net-site`): a page added to `docs/` without a
   nav entry, or deleted without removing its entry, fails every sibling repo's docs build.
 - Placeholders are deliberate; never substitute a real value: `logs-prod-XXX` (installer and

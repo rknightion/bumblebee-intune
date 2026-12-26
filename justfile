@@ -125,10 +125,9 @@ docs-check:
 
 # the full gate -- exactly what CI enforces
 [group('check')]
-check: fmt-check lint typecheck test docs-check
+check: tier-check fmt-check lint typecheck test docs-check
 
-# assert the declared-only source_type list matches across alerts/recording-rules/dashboard.
-# Pass --dashboard <path> -- the script's own default path is a placeholder and will not resolve here.
+# compare the in-repo declared-only source_type lists; pass --dashboard <path> to include the fleet dashboard
 [group('check')]
 tier-check *args:
     uv run --locked python src/grafana/check-tier-consistency.py {{ args }}
