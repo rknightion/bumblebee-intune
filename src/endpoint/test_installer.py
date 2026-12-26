@@ -1,6 +1,7 @@
 """Exercise the installer build without running it against a managed Mac."""
 
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -10,6 +11,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = Path("src/intune/installer.sh")
+UNINSTALL = ROOT / "src/intune/uninstall.sh"
+LABELS = (
+    "com.bumblebee.findings-baseline",
+    "com.bumblebee.findings-project",
+    "com.bumblebee.inventory-baseline",
+    "com.bumblebee.inventory-project",
+)
+LEGACY_LABELS = (
+    "com.bumblebee.baseline",
+    "com.bumblebee.project",
+)
 PAYLOADS = {
     b'/bin/cat > "$CAT_SELECT_PY"': "catalog-select.py",
     b'/bin/cat > "$RUN"': "bumblebee-run.sh",
@@ -126,3 +138,271 @@ class InstallerBuild(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(b"catalog-select.py", result.stderr)
                 self.assertEqual(result.stdout, b"")
+
+
+def rewrite_paths(script: str, replacements: dict[str, str]) -> str:
+    for source, replacement in replacements.items():
+        script = script.replace(source, replacement)
+    return script
+
+
+def setup_launchctl_mock(work: Path) -> Path:
+    (work / "loaded").mkdir(exist_ok=True)
+    (work / "fail_bootout").mkdir(exist_ok=True)
+    (work / "already_exited").mkdir(exist_ok=True)
+    (work / "async_bootout").mkdir(exist_ok=True)
+    mock = work / "launchctl"
+    mock.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, sys\n"
+        "from pathlib import Path\n"
+        "cmd = sys.argv[1]\n"
+        "target = sys.argv[2]\n"
+        'with open("launchctl.log", "a", encoding="utf-8") as log:\n'
+        '    log.write(" ".join(sys.argv[1:]) + "\\n")\n'
+        'if cmd == "print":\n'
+        '    label = target.removeprefix("system/")\n'
+        '    async_file = Path("async_bootout") / label\n'
+        "    if async_file.exists():\n"
+        "        left = int(async_file.read_text().strip())\n"
+        "        if left > 0:\n"
+        "            async_file.write_text(str(left - 1))\n"
+        "            sys.exit(0)\n"
+        "        async_file.unlink()\n"
+        '        (Path("loaded") / label).unlink(missing_ok=True)\n'
+        "        sys.exit(113)\n"
+        '    sys.exit(0 if (Path("loaded") / label).exists() else 113)\n'
+        'if cmd == "bootout":\n'
+        '    label = target.removeprefix("system/")\n'
+        '    if (Path("fail_bootout") / label).exists():\n'
+        '        sys.stderr.write("Boot-out failed: 5: Input/output error\\n")\n'
+        "        sys.exit(5)\n"
+        '    if (Path("already_exited") / label).exists():\n'
+        '        (Path("loaded") / label).unlink(missing_ok=True)\n'
+        "        sys.exit(36)\n"
+        '    if (Path("async_bootout") / label).exists():\n'
+        "        sys.exit(0)\n"
+        '    (Path("loaded") / label).unlink(missing_ok=True)\n'
+        "    sys.exit(0)\n"
+        'if cmd == "bootstrap":\n'
+        '    label = Path(sys.argv[3]).name.removesuffix(".plist")\n'
+        '    (Path("loaded") / label).touch()\n'
+        "    sys.exit(0)\n"
+        "sys.exit(1)\n"
+    )
+    mock.chmod(0o755)
+    return mock
+
+
+def setup_installer_sandbox(work: Path, installer_text: str) -> tuple[str, str, str]:
+    install_ver_match = re.search(r'^INSTALL_VERSION="([^"]+)"', installer_text, re.MULTILINE)
+    bumblebee_ver_match = re.search(r'^BUMBLEBEE_VERSION="([^"]+)"', installer_text, re.MULTILINE)
+    assert install_ver_match and bumblebee_ver_match
+    install_ver = install_ver_match.group(1)
+    bumblebee_ver = bumblebee_ver_match.group(1)
+
+    db = work / "db"
+    db.mkdir(mode=0o700)
+    token = db / "loki-token"
+    token.write_text("test-only-value\n")
+    token.chmod(0o600)
+    (db / "install.version").write_text(f"{install_ver}\n")
+
+    stage = work / "stage"
+    (stage / "bin").mkdir(parents=True)
+    binary = stage / "bin/bumblebee"
+    binary.write_text("#!/bin/sh\nexit 0\n")
+    binary.chmod(0o755)
+    (stage / ".bumblebee.version").write_text(f"{bumblebee_ver}\n")
+
+    for helper in (stage / "catalog-select.py", stage / "loki-push.py", work / "run"):
+        helper.write_text("#!/bin/sh\nexit 0\n")
+        helper.chmod(0o755)
+
+    daemons = work / "daemons"
+    daemons.mkdir()
+    for label in LABELS:
+        interval = 14400 if "findings-" in label else 86400
+        (daemons / f"{label}.plist").write_bytes(
+            plistlib.dumps({"Label": label, "StartInterval": interval})
+        )
+        (work / "loaded").mkdir(exist_ok=True)
+        (work / "loaded" / label).touch()
+
+    setup_launchctl_mock(work)
+    defaults = work / "defaults"
+    defaults.write_text(
+        "#!/usr/bin/env python3\n"
+        "import plistlib, sys\n"
+        'with open(sys.argv[2] + ".plist", "rb") as fh:\n'
+        "    doc = plistlib.load(fh)\n"
+        "if sys.argv[3] in doc:\n"
+        "    print(doc[sys.argv[3]])\n"
+        "else:\n"
+        "    sys.exit(1)\n"
+    )
+    defaults.chmod(0o755)
+    download = work / "download"
+    download.write_text("#!/bin/sh\nexit 1\n")
+    download.chmod(0o755)
+
+    rewritten = rewrite_paths(
+        installer_text,
+        {
+            "/var/db/bumblebee": "./db",
+            "/usr/local/libexec/bumblebee": "./stage",
+            "/usr/local/bin/bumblebee-run": "./run",
+            "/var/log/bumblebee": "./logs",
+            "/Library/LaunchDaemons": "./daemons",
+            "/Library/Managed Preferences": "./preferences",
+            "$(id -u)": "0",
+            "$(/usr/bin/uname -m)": "arm64",
+            "ROOT_UID = 0": f"ROOT_UID = {os.getuid()}",
+            "/usr/bin/command": "command",
+            "/usr/sbin/chown": ":",
+            "/bin/launchctl": "./launchctl",
+            "/usr/bin/defaults": "./defaults",
+            "/usr/bin/curl": "./download",
+        },
+    )
+    return rewritten, install_ver, bumblebee_ver
+
+
+def run_sh(work: Path, script: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["/bin/sh"],
+        cwd=work,
+        input=script,
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=15,
+    )
+
+
+class InstallerIdempotencyAndBootout(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        built = build_installer(ROOT)
+        assert built.returncode == 0, built.stderr.decode()
+        cls.built_installer = built.stdout.decode()
+
+    def test_idempotency_gate_repairs_missing_helpers_and_interval_drift(self):
+        # 1. Missing helper script must not short-circuit.
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            script, _, _ = setup_installer_sandbox(work, self.built_installer)
+            (work / "run").unlink()
+            res = run_sh(work, script)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue((work / "run").is_file())
+            self.assertTrue(os.access(work / "run", os.X_OK))
+            self.assertIn("bootstrap system", (work / "launchctl.log").read_text())
+
+        # 2. Managed preference StartInterval drift must update findings plists.
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            script, _, _ = setup_installer_sandbox(work, self.built_installer)
+            prefs = work / "preferences"
+            prefs.mkdir()
+            (prefs / "com.example.servermode.plist").write_bytes(
+                plistlib.dumps({"BumblebeeFindingsIntervalSeconds": 86400})
+            )
+            res = run_sh(work, script)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            for label in ("com.bumblebee.findings-baseline", "com.bumblebee.findings-project"):
+                doc = plistlib.loads((work / "daemons" / f"{label}.plist").read_bytes())
+                self.assertEqual(doc["StartInterval"], 86400)
+            self.assertIn("bootstrap system", (work / "launchctl.log").read_text())
+
+            # 3. Subsequent intact run with matching 86400 interval short-circuits.
+            (work / "launchctl.log").unlink()
+            res2 = run_sh(work, script)
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertNotIn("bootstrap", (work / "launchctl.log").read_text())
+
+    def test_uninstall_bootout_verification(self):
+        uninstall_raw = UNINSTALL.read_text()
+        replacements = {
+            "/var/db/bumblebee": "./db",
+            "/usr/local/libexec/bumblebee": "./stage",
+            "/usr/local/bin/bumblebee-run": "./run",
+            "/var/log/bumblebee": "./logs",
+            "/Library/LaunchDaemons": "./daemons",
+            "$(id -u)": "0",
+            "/bin/launchctl": "./launchctl",
+        }
+        uninstall_script = rewrite_paths(uninstall_raw, replacements)
+
+        def seed_uninstall(work: Path) -> None:
+            setup_launchctl_mock(work)
+            (work / "stage/bin").mkdir(parents=True)
+            (work / "stage/bin/bumblebee").write_text("bin\n")
+            (work / "run").write_text("run\n")
+            (work / "db").mkdir()
+            (work / "db/install.version").write_text("v1\n")
+            (work / "db/env").write_text("LOKI_URL=https://fixture.invalid/push\n")
+            (work / "logs").mkdir()
+            (work / "daemons").mkdir()
+            for label in (*LABELS, *LEGACY_LABELS):
+                (work / "daemons" / f"{label}.plist").write_text("plist\n")
+                (work / "loaded" / label).touch()
+
+        # 1. bootout fails (exit 5) and daemon remains loaded -> non-zero exit naming label, state preserved.
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            seed_uninstall(work)
+            (work / "fail_bootout/com.bumblebee.findings-baseline").touch()
+            res = run_sh(work, uninstall_script)
+            self.assertNotEqual(res.returncode, 0, res.stderr)
+            self.assertIn("com.bumblebee.findings-baseline", res.stderr)
+            self.assertTrue((work / "daemons/com.bumblebee.findings-baseline.plist").exists())
+            self.assertTrue((work / "db/install.version").exists())
+            self.assertTrue((work / "stage/bin/bumblebee").exists())
+
+        # 2. Job already exited before bootout -> bootout exits 36, print fails -> clean uninstall.
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            seed_uninstall(work)
+            (work / "already_exited/com.bumblebee.findings-baseline").touch()
+            res = run_sh(work, uninstall_script)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse((work / "db").exists())
+            self.assertFalse((work / "stage").exists())
+
+        # 3. Asynchronous bootout -> print succeeds once then fails -> clean uninstall.
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            seed_uninstall(work)
+            (work / "async_bootout/com.bumblebee.findings-baseline").write_text("1")
+            res = run_sh(work, uninstall_script)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse((work / "db").exists())
+
+    def test_installer_legacy_bootout_verification(self):
+        # 1. Legacy bootout fails -> installer exits non-zero naming legacy label, preserves plist and omits marker.
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            script, install_ver, _ = setup_installer_sandbox(work, self.built_installer)
+            (work / "db/install.version").unlink()
+            (work / "daemons/com.bumblebee.baseline.plist").write_text("legacy\n")
+            (work / "loaded/com.bumblebee.baseline").touch()
+            (work / "fail_bootout/com.bumblebee.baseline").touch()
+            res = run_sh(work, script)
+            self.assertNotEqual(res.returncode, 0, res.stderr)
+            self.assertIn("com.bumblebee.baseline", res.stderr)
+            self.assertTrue((work / "daemons/com.bumblebee.baseline.plist").exists())
+            self.assertFalse((work / "db/install.version").exists())
+
+        # 2. Legacy job already exited -> bootout exits 36, print fails -> install succeeds.
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            script, install_ver, _ = setup_installer_sandbox(work, self.built_installer)
+            (work / "db/install.version").unlink()
+            (work / "daemons/com.bumblebee.baseline.plist").write_text("legacy\n")
+            (work / "loaded/com.bumblebee.baseline").touch()
+            (work / "already_exited/com.bumblebee.baseline").touch()
+            res = run_sh(work, script)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse((work / "daemons/com.bumblebee.baseline.plist").exists())
+            self.assertEqual((work / "db/install.version").read_text().strip(), install_ver)

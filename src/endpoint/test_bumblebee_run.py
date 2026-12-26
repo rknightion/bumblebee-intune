@@ -3,6 +3,7 @@
 import json
 import os
 import plistlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -22,6 +23,7 @@ class ScanArguments(unittest.TestCase):
             "/usr/local/",
             "/usr/sbin/ioreg",
             "/usr/bin/stat",
+            "/usr/bin/curl",
             "/bin/hostname",
         ):
             script = script.replace(path, f".{path}")
@@ -211,3 +213,78 @@ sys.exit(shipper["main"]())
     def test_no_roots_uses_all_users_and_preserves_excludes(self):
         args = self.scan("findings", "baseline", "15m", "--", "--exclude", "*/cache dir")
         self.assertEqual(args[3:6], ["--all-users", "--exclude", "*/cache dir"])
+
+    def test_catalog_refresh_rejects_unusable_json_and_keeps_cached(self):
+        shutil.copyfile(
+            Path(__file__).with_name("catalog-select.py"),
+            self.work / "usr/local/libexec/bumblebee/catalog-select.py",
+        )
+        osv_dir = self.db / "osv"
+        osv_dir.mkdir(parents=True)
+        cached_catalog = json.dumps(
+            {
+                "schema_version": "0.1.0",
+                "entries": [{"id": "MAL-good", "ecosystem": "npm", "name": "p", "versions": ["1"]}],
+            }
+        )
+        cached_meta = json.dumps({"generated_at": "2026-12-26T00:00:00Z"})
+        (osv_dir / "osv-malicious.json").write_text(cached_catalog)
+        (osv_dir / "catalog-meta.json").write_text(cached_meta)
+        (self.db / "env").write_text(
+            "LOKI_URL=https://fixture.invalid/push\n"
+            "CATALOG_BASE_URL=https://fixture.invalid/catalogs\n"
+            "CATALOG_ASSETS='osv-malicious.json'\n"
+            "CATALOG_METAS='catalog-meta.json'\n"
+        )
+        (self.work / "fixture.ndjson").write_text(
+            '{"record_type":"scan_summary","status":"complete"}\n'
+        )
+
+        serve_dir = self.work / "remote"
+        serve_dir.mkdir()
+        curl_dir = self.work / "usr/bin"
+        curl_dir.mkdir(parents=True)
+        curl = curl_dir / "curl"
+        curl.write_text(
+            "#!/bin/sh\n"
+            'out=""\n'
+            'url=""\n'
+            'while [ "$#" -gt 0 ]; do\n'
+            '  case "$1" in\n'
+            '    -o) out="$2"; shift 2 ;;\n'
+            "    -*) shift ;;\n"
+            '    *) url="$1"; shift ;;\n'
+            "  esac\n"
+            "done\n"
+            'cp "./remote/${url##*/}" "$out"\n'
+        )
+        curl.chmod(0o755)
+
+        unusable_catalogs = [
+            '{"error": "rate limit"}',
+            '{"schema_version": "0.1.0", "entries": []}',
+            '{"schema_version": "9.9.9", "entries": [{"id": "MAL-1"}]}',
+            "[1, 2, 3]",
+        ]
+        log = self.work / "var/log/bumblebee/run-findings-project.err"
+        for body in unusable_catalogs:
+            with self.subTest(body=body):
+                (serve_dir / "osv-malicious.json").write_text(body)
+                (serve_dir / "catalog-meta.json").write_text('["not-an-object"]')
+                self.run_wrapper("findings", "project", "15m")
+                self.assertEqual((osv_dir / "osv-malicious.json").read_text(), cached_catalog)
+                self.assertEqual((osv_dir / "catalog-meta.json").read_text(), cached_meta)
+                self.assertIn("WARN:", log.read_text())
+
+        valid_catalog = json.dumps(
+            {
+                "schema_version": "0.1.0",
+                "entries": [{"id": "MAL-new", "ecosystem": "npm", "name": "q", "versions": ["2"]}],
+            }
+        )
+        valid_meta = json.dumps({"generated_at": "2026-12-26T12:00:00Z"})
+        (serve_dir / "osv-malicious.json").write_text(valid_catalog)
+        (serve_dir / "catalog-meta.json").write_text(valid_meta)
+        self.run_wrapper("findings", "project", "15m")
+        self.assertEqual((osv_dir / "osv-malicious.json").read_text(), valid_catalog)
+        self.assertEqual((osv_dir / "catalog-meta.json").read_text(), valid_meta)
