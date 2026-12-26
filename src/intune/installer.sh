@@ -355,19 +355,46 @@ emit_plist com.bumblebee.inventory-project  inventory project  30m 86400 no \
   "$@"
 
 # --- clean up legacy daemons, then (re)load the four ---
-for l in $OLD_LABELS; do
-  if /bin/launchctl print "system/$l" >/dev/null 2>&1; then
-    /bin/launchctl bootout "system/$l" 2>/dev/null || true
+# Unload a LaunchDaemon if loaded, re-checking launchctl print after bootout
+# so an already-exited job succeeds and an async unload gets a brief wait.
+bootout_label() {
+  _label="$1"
+  /bin/launchctl print "system/$_label" >/dev/null 2>&1 || return 0
+  if /bin/launchctl bootout "system/$_label" 2>/dev/null; then
+    _tries=0
+    while /bin/launchctl print "system/$_label" >/dev/null 2>&1; do
+      [ "$_tries" -ge 5 ] && return 1
+      _tries=$((_tries + 1))
+      sleep 1
+    done
+    return 0
   fi
-  /bin/rm -f "$DAEMON_DIR/$l.plist"
+  /bin/launchctl print "system/$_label" >/dev/null 2>&1 || return 0
+  return 1
+}
+
+failed_labels=""
+for l in $OLD_LABELS; do
+  if bootout_label "$l"; then
+    /bin/rm -f "$DAEMON_DIR/$l.plist"
+  else
+    log "ERROR: legacy daemon $l is still loaded after bootout"
+    failed_labels="$failed_labels $l"
+  fi
 done
 for l in $LABELS; do
-  if /bin/launchctl print "system/$l" >/dev/null 2>&1; then
-    /bin/launchctl bootout "system/$l" 2>/dev/null || true
+  if bootout_label "$l"; then
+    /bin/launchctl bootstrap system "$DAEMON_DIR/$l.plist"
+    log "loaded $l"
+  else
+    log "ERROR: daemon $l is still loaded after bootout"
+    failed_labels="$failed_labels $l"
   fi
-  /bin/launchctl bootstrap system "$DAEMON_DIR/$l.plist"
-  log "loaded $l"
 done
+if [ -n "$failed_labels" ]; then
+  log "ERROR: failed to boot out LaunchDaemon(s):$failed_labels; leaving install incomplete"
+  exit 1
+fi
 
 # Retire the single shared summary file the pre-split wrapper wrote. All four
 # daemons used to overwrite it, so the Intune exposure attribute reported
