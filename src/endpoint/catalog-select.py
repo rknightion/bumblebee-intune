@@ -89,12 +89,17 @@ def inspect(path: str) -> tuple[str, int] | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument(
-        "--out", required=True, help="staging directory to populate (created, must not pre-exist)"
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--out", help="staging directory to populate (created, must not pre-exist)")
+    mode.add_argument(
+        "--validate", metavar="PATH", help="validate one catalog file against selector rules"
     )
     ap.add_argument("--rank", type=int, default=0, help="0 = largest schema group, 1 = next, ...")
     ap.add_argument("candidates", nargs="*", help="candidate catalog file paths")
     args = ap.parse_args()
+
+    if args.validate is not None:
+        return 0 if os.path.isfile(args.validate) and inspect(args.validate) is not None else 1
 
     groups: dict[str, dict] = {}
     rejected = 0

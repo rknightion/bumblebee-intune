@@ -170,23 +170,34 @@ if [ ! -x "$BIN" ]; then
   echo "$(date -u +%FT%TZ) ERROR: $BIN absent; emitted agent_health" >> "$LOG"; exit 0
 fi
 
+validate_download() {
+  if [ "$1" = "catalog" ]; then
+    /usr/bin/python3 "$CAT_SELECT" --validate "$2" >/dev/null 2>&1
+  else
+    /usr/bin/python3 -c 'import json,sys; sys.exit(0 if isinstance(json.load(open(sys.argv[1], encoding="utf-8")), dict) else 1)' "$2" >/dev/null 2>&1
+  fi
+}
+
+refresh_asset() {
+  asset="$1"; kind="$2"
+  T="$OSV_DIR/.dl.$$.tmp"
+  if /usr/bin/curl -fsSL --max-time 90 "$CATALOG_BASE_URL/$asset" -o "$T" 2>>"$LOG"; then
+    # Metas only need to be JSON objects; catalogues must pass the same
+    # schema_version and non-empty entries rules as catalog-select.py.
+    if validate_download "$kind" "$T"; then
+      /bin/mv -f "$T" "$OSV_DIR/$asset"
+    else
+      rm -f "$T"; echo "$(date -u +%FT%TZ) WARN: $asset failed $kind validation; keeping last-good" >> "$LOG"
+    fi
+  else
+    rm -f "$T"; echo "$(date -u +%FT%TZ) WARN: fetch failed for $asset; keeping last-good" >> "$LOG"
+  fi
+}
+
 # --- refresh the rolling catalogs (atomic per file, last-good on failure) ---
 if [ -n "${CATALOG_BASE_URL:-}" ]; then
-  for asset in ${CATALOG_ASSETS:-} ${CATALOG_METAS:-}; do
-    T="$OSV_DIR/.dl.$$.tmp"
-    if /usr/bin/curl -fsSL --max-time 90 "$CATALOG_BASE_URL/$asset" -o "$T" 2>>"$LOG"; then
-      # Metas are small provenance blobs; catalogs are validated properly by
-      # catalog-select.py below. Here we only insist on parseable JSON so a
-      # 404 HTML body can never overwrite a good last-known catalog.
-      if /usr/bin/python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$T" >/dev/null 2>&1; then
-        /bin/mv -f "$T" "$OSV_DIR/$asset"
-      else
-        rm -f "$T"; echo "$(date -u +%FT%TZ) WARN: $asset not valid JSON; keeping last-good" >> "$LOG"
-      fi
-    else
-      rm -f "$T"; echo "$(date -u +%FT%TZ) WARN: fetch failed for $asset; keeping last-good" >> "$LOG"
-    fi
-  done
+  for asset in ${CATALOG_ASSETS:-}; do refresh_asset "$asset" catalog; done
+  for asset in ${CATALOG_METAS:-}; do refresh_asset "$asset" meta; done
 fi
 
 # --- assemble a SCHEMA-COHERENT catalog set, then prove the binary loads it ---
