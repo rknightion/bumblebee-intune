@@ -36,7 +36,7 @@
 #   timed-out scan emits FEWER findings while still reporting status=complete,
 #   so a quarter of scans were silently under-reporting.
 #
-# CATALOGS: assembled per (mode,profile) by catalog_select.py into a
+# CATALOGS: assembled per (mode,profile) by catalog-select.py into a
 #   SCHEMA-COHERENT set. bumblebee refuses a catalog directory that mixes
 #   schema_versions and exits 2 BEFORE scanning -- no records at all, not even
 #   a scan_summary. Upstream has already bumped the bundled threat_intel

@@ -294,7 +294,7 @@ RULES = [
             "Root is NOT sufficient for these paths -- the grant comes from the "
             "'MacOS Bumblebee Full Disk Access (PPPC)' profile.\n\n"
             "Most likely cause by far: BUMBLEBEE_VERSION was bumped in the installer without "
-            "re-running deploy/deploy_bumblebee_pppc.py. The PPPC code requirement is the "
+            "re-running src/intune/deploy-pppc.py. The PPPC code requirement is the "
             "binary's cdhash (the release builds are ad-hoc linker-signed with Identifier=a.out, "
             "so there is no bundle ID or Team ID to key on), and the cdhash changes with every "
             "build. A version bump therefore invalidates the grant silently.\n\n"

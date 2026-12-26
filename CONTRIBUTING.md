@@ -13,13 +13,15 @@ facts is edited here; changes to the rest go to that repository.
 <!-- vended:repo-facts:begin -->
 bumblebee-intune is a reference Intune deployment for Bumblebee: configuration profiles, endpoint
 scripts, and the Grafana alerting and recording rules that consume what they emit. `just setup`
-checks that `just`, `python3` and `shellcheck` are installed; it installs nothing else.
+checks for `uv` and `shellcheck`, then installs the locked Python tools with `uv sync --locked`.
 
-`just check` runs `fmt-check`, `lint`, `test` and `docs-check`, needs no tenant, credentials or
-network, and is what pull request CI runs. It does not run `tier-check`; a change to the
-`source_type` list says in the pull request that you ran `just tier-check` (the traps in
-`AGENTS.md` explain how). The `infra` recipes (`alerts-apply`, `pppc-deploy`, `pppc-delete`) change
-a live Grafana or Intune tenant and are for maintainers only: do not run them to verify a change.
+Pull request CI runs `just check`, which includes `tier-check` for the in-repo `source_type`
+lists. If you change the list, also check the external fleet dashboard with
+`just tier-check --dashboard <path>` and record the result in the pull request. The tier check
+needs no credentials and makes no network calls.
+
+The `infra` recipes (`alerts-apply`, `pppc-deploy`, `pppc-delete`) change a live Grafana or Intune
+tenant and are for maintainers only: do not run them to verify a change.
 
 Never put a tenant, user, device, account or Grafana identifier in an issue, a pull request or a
 file; write the shape (`<tenant>/<device>/<policy>`). The docs live in `docs/`, and a new page needs

@@ -1,9 +1,9 @@
 # Loki recording rules for the bumblebee fleet inventory.
 #
-# Apply with:
+# Apply from the repository root with:
 #   gcx --context <your-gcx-context> alert ruler groups upsert bumblebee \
 #       -d grafanacloud-logs \
-#       -f deploy/bumblebee_recording_rules.yaml
+#       -f src/grafana/recording-rules.yaml
 #
 # WHY THESE EXIST
 # ---------------

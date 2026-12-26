@@ -42,23 +42,21 @@ test order and compatibility. For `review` or `code-review` use `pre-pr-review`.
 
 ## Task interface
 
-`just check` (fmt-check, lint, test, docs-check) is the gate and must pass before you commit. There
-is no `just ci` recipe. Note it does not run `tier-check` - see the trap below.
+`just check` is the gate and must pass before you commit. It includes `tier-check` for the in-repo
+copies. There is no `just ci` recipe.
 
 ## Traps
 
-**`just check` does not run `tier-check`.** The installed-vs-declared `source_type` split is a regex
-alternation duplicated across three systems that cannot see each other - `src/grafana/alert-rules.py`
-(what pages), `src/grafana/recording-rules.yaml` (what the metrics count), and the fleet dashboard
-JSON (what a human reads). An omission fails in the safe direction, so nothing goes red; the three
-answers simply disagree. Anything touching that list must end with:
+**`just check` leaves the external dashboard unchecked.** It checks the installed-vs-declared
+`source_type` split in the alert rules, recording rules and runbook. The fleet dashboard JSON is
+in a separate Git-Sync checkout. An omission there can leave dashboards and alerts disagreeing
+without a failed check. Anything touching that list must end with:
 
 ```bash
 just tier-check --dashboard <git-sync-checkout>/bumblebee/bumblebee-fleet.json
 ```
 
-The script's own default `--dashboard` path is a placeholder and will not resolve. It takes no
-credentials and makes no network calls.
+The check takes no credentials and makes no network calls.
 
 **The `infra` group mutates live systems** - `alerts-apply` writes the Grafana Bumblebee Alerts
 folder, `pppc-deploy` / `pppc-delete` write Intune. `alerts-plan` is the dry-run diff. Never run an
