@@ -63,7 +63,7 @@ Grafana-specific, and the easiest part to swap for another backend - the endpoin
 | --- | --- |
 | [`recording-rules.yaml`](https://github.com/rknightion/bumblebee-intune/blob/main/src/grafana/recording-rules.yaml) | 14 Loki recording rules. Non-overlapping windows, `offset 10m`. |
 | [`alert-rules.py`](https://github.com/rknightion/bumblebee-intune/blob/main/src/grafana/alert-rules.py) | Reconciles the seven alert rules. Dry-run by default. |
-| [`check-tier-consistency.py`](https://github.com/rknightion/bumblebee-intune/blob/main/src/grafana/check-tier-consistency.py) | Asserts the declared-only list matches across alerts, recording rules and dashboard. Wire into CI. |
+| [`check-tier-consistency.py`](https://github.com/rknightion/bumblebee-intune/blob/main/src/grafana/check-tier-consistency.py) | Checks that the declared-only list agrees across the alert rules, recording rules and runbook. Pass `--dashboard` to include the external fleet dashboard. |
 
 Run the checkout utilities from the repository root with `uv`. This uses the locked Python
 project on the admin workstation. It does not change the Python used by the managed Mac.
