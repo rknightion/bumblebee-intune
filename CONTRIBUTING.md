@@ -13,7 +13,7 @@ facts is edited here; changes to the rest go to that repository.
 <!-- vended:repo-facts:begin -->
 bumblebee-intune is a reference Intune deployment for Bumblebee: configuration profiles, endpoint
 scripts, and the Grafana alerting and recording rules that consume what they emit. `just setup`
-checks that `just`, `python3` and `shellcheck` are installed; it installs nothing else.
+checks for `uv` and `shellcheck`, then installs the locked Python tools with `uv sync --locked`.
 
 Pull request CI runs `just check`, which includes `tier-check` for the in-repo `source_type`
 lists. If you change the list, also check the external fleet dashboard with
