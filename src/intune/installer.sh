@@ -1,5 +1,6 @@
 #!/bin/sh
-# bumblebee Intune installer (macOS, deviceShellScript). Runs as root.
+# bumblebee Intune installer template (macOS, deviceShellScript). Runs as root.
+# Build the uploadable script with `just build-installer`; do not upload this template.
 #
 # ACQUISITION: pinned upstream release tarball, SHA256-verified, root-owned.
 #   The previous design acquired the binary via Workbrew into the console
@@ -49,7 +50,7 @@
 # throughput target.
 set -eu
 
-INSTALL_VERSION="2026-12-26-project-roots-005"
+INSTALL_VERSION="2026-12-26-project-roots-006"
 
 # --- pinned scanner release ---------------------------------------------
 # Bump these three together. SHA256s come from the release's checksums.txt:
@@ -263,7 +264,7 @@ fi
 
 # --- catalog-select.py (schema-coherent catalog staging) ---
 /bin/cat > "$CAT_SELECT_PY" <<'PYTHON_EOF_BUMBLEBEE_CATSELECT'
-@@EMBED:catalog_select.py@@
+@@EMBED:catalog-select.py@@
 PYTHON_EOF_BUMBLEBEE_CATSELECT
 /usr/sbin/chown root:wheel "$CAT_SELECT_PY"; /bin/chmod 755 "$CAT_SELECT_PY"
 
@@ -275,7 +276,7 @@ WRAPPER_EOF_BUMBLEBEE_v4
 
 # --- loki-push.py ---
 /bin/cat > "$LOKI_PY" <<'PYTHON_EOF_BUMBLEBEE_LOKIPUSH'
-@@EMBED:loki_push.py@@
+@@EMBED:loki-push.py@@
 PYTHON_EOF_BUMBLEBEE_LOKIPUSH
 /usr/sbin/chown root:wheel "$LOKI_PY"; /bin/chmod 755 "$LOKI_PY"
 

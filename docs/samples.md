@@ -7,9 +7,8 @@ reader: operator
 
 # Samples
 
-Everything is in [`src/`](https://github.com/rknightion/bumblebee-intune/tree/main/src). It is the
-deployment, not an illustration of it: the same scripts, with credentials, scan roots and
-organisation names replaced by placeholders.
+The deployment sources are in [`src/`](https://github.com/rknightion/bumblebee-intune/tree/main/src).
+Credentials, scan roots and organisation names use placeholders.
 
 ## Endpoint
 
@@ -33,7 +32,7 @@ this laptop" and "this laptop is covered" is actually implemented.
 
 | File | What it does |
 | --- | --- |
-| [`installer.sh`](https://github.com/rknightion/bumblebee-intune/blob/main/src/intune/installer.sh) | The `deviceShellScript`. Pinned SHA256-verified acquisition, helper staging, four LaunchDaemons. Idempotent. |
+| [`installer.sh`](https://github.com/rknightion/bumblebee-intune/blob/main/src/intune/installer.sh) | Source template. The built installer verifies and stages the pinned scanner, installs the helpers and loads four LaunchDaemons. |
 | [`attribute-exposure.sh`](https://github.com/rknightion/bumblebee-intune/blob/main/src/intune/attribute-exposure.sh) | Custom attribute: one token, worst case across all profiles. |
 | [`attribute-scan-summary.sh`](https://github.com/rknightion/bumblebee-intune/blob/main/src/intune/attribute-scan-summary.sh) | Custom attribute: one line of detail. |
 | [`uninstall.sh`](https://github.com/rknightion/bumblebee-intune/blob/main/src/intune/uninstall.sh) | Full removal, including legacy daemon labels. Never assign it. |
@@ -41,7 +40,9 @@ this laptop" and "this laptop is covered" is actually implemented.
 
 ### Placeholders to fill in
 
-`installer.sh` carries three, all at the top:
+[Build the uploadable installer](getting-started.md#order-of-operations) before filling in the
+placeholders. Edit and upload the generated copy, not the source template. The scan roots and Loki
+settings are near the top of the generated script:
 
 ```sh
 PROJECT_ROOTS="/Users/*/repos"
@@ -90,7 +91,7 @@ uv run --locked python src/grafana/check-tier-consistency.py --dashboard /path/t
 
 New to this, in order:
 
-1. [`installer.sh`](https://github.com/rknightion/bumblebee-intune/blob/main/src/intune/installer.sh) - the header comment explains every design decision
+1. [Installer template](https://github.com/rknightion/bumblebee-intune/blob/main/src/intune/installer.sh) - the header comment explains the deployment design
 2. [`bumblebee-run.sh`](https://github.com/rknightion/bumblebee-intune/blob/main/src/endpoint/bumblebee-run.sh) - where the health signal is produced
 3. [`catalog-select.py`](https://github.com/rknightion/bumblebee-intune/blob/main/src/endpoint/catalog-select.py) - the failure that emits nothing at all
 4. [`alert-rules.py`](https://github.com/rknightion/bumblebee-intune/blob/main/src/grafana/alert-rules.py) - the tier model, in the `DECLARED_ONLY` comment
