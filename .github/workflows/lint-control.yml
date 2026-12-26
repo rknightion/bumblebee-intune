@@ -1,0 +1,12 @@
+name: Lint control
+on: workflow_dispatch
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Read a deliberately absent property
+        env:
+          SAMPLE: ${{ github.deliberately_missing_property }}
+        run: echo control
