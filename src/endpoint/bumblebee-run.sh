@@ -16,18 +16,32 @@ PROFILE="${2:?profile required (baseline|project)}"
 MAX_DURATION="${3:?max-duration required}"
 shift 3
 
-# Split "<roots...> -- <extra...>" into two lists.
-ROOT_ARGS=""
-EXTRA_ARGS=""
-seen_sep=0
-for a in "$@"; do
-  if [ "$a" = "--" ]; then seen_sep=1; continue; fi
-  if [ "$seen_sep" -eq 1 ]; then EXTRA_ARGS="$EXTRA_ARGS $a"
-  else ROOT_ARGS="$ROOT_ARGS --root $a"; fi
-done
-# No explicit roots -> use the profile defaults across every user home.
-# --all-users and --root are mutually exclusive upstream, so this is either/or.
-[ -n "$ROOT_ARGS" ] || ROOT_ARGS="--all-users"
+# Only use profile defaults when no explicit roots were requested.
+if [ "$#" -eq 0 ] || [ "$1" = "--" ]; then
+  [ "$#" -eq 0 ] || shift
+  set -- --all-users "$@"
+else
+  # Iterate over the original arguments, replacing each at the back of "$@".
+  seen_sep=0
+  saved_ifs=$IFS
+  IFS=''
+  for arg in "$@"; do
+    shift
+    if [ "$seen_sep" -eq 1 ]; then
+      set -- "$@" "$arg"
+    elif [ "$arg" = "--" ]; then
+      seen_sep=1
+    else
+      # Expand the plist glob on each run, without splitting paths on spaces.
+      # shellcheck disable=SC2086
+      for root in $arg; do
+        [ -d "$root" ] || continue
+        set -- "$@" --root "$root"
+      done
+    fi
+  done
+  IFS=$saved_ifs
+fi
 
 ENV_FILE="/var/db/bumblebee/env"
 DB_DIR="/var/db/bumblebee"
@@ -212,11 +226,9 @@ while [ "$rank" -lt 3 ]; do
   rank=$((rank + 1))
 done
 
-CAT_ARGS=""
-FINDINGS_ARG=""
 if [ "$CAT_OK" -eq 1 ]; then
-  CAT_ARGS="--exposure-catalog $CAT_DIR"
-  [ "$MODE" = "findings" ] && FINDINGS_ARG="--findings-only"
+  set -- "$@" --exposure-catalog "$CAT_DIR"
+  [ "$MODE" = "findings" ] && set -- "$@" --findings-only
 else
   # No usable catalog. `--findings-only` REQUIRES a catalog (bumblebee exits 2
   # with no output), so a findings run must degrade to an inventory run rather
@@ -230,8 +242,7 @@ TMP="$(/usr/bin/mktemp -t bumblebee.XXXXXX)"; trap 'rm -f "$TMP"' EXIT
 { echo "----"; echo "$(date -u +%FT%TZ) bumblebee-run mode=$MODE profile=$PROFILE max=$MAX_DURATION catalog=$CAT_SUMMARY device_id=$INTUNE_DEVICE_ID"; } >> "$LOG"
 
 set +e
-# shellcheck disable=SC2086
-"$BIN" scan --profile "$PROFILE" $ROOT_ARGS $EXTRA_ARGS $CAT_ARGS $FINDINGS_ARG \
+"$BIN" scan --profile "$PROFILE" "$@" \
   --max-duration "$MAX_DURATION" --output file --output-file "$TMP" \
   --device-id-env INTUNE_DEVICE_ID 2>>"$LOG"
 SCAN_RC=$?
