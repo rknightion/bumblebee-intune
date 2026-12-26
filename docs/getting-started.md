@@ -39,18 +39,26 @@ principle that matters is separating frequent-and-bounded detection from slow-an
 
 The order is not arbitrary - the PPPC profile must exist before the binary it authorises.
 
-1. **Fill in the placeholders** in `src/intune/installer.sh`: `LOKI_URL`, `LOKI_TOKEN`,
-   `PROJECT_ROOTS`, and the catalog source.
+1. **Build the installer** from the repository root after running `just setup`:
+
+   ```sh
+   installer_dir=$(mktemp -d) && just build-installer > "$installer_dir/installer.sh"
+   ```
+
+   If the build succeeds, fill in `LOKI_URL`, `LOKI_TOKEN`, `PROJECT_ROOTS` and the catalog source in
+   the generated `"$installer_dir/installer.sh"`. Do not commit this file.
 2. **Deploy the PPPC profile** with `just pppc-deploy` from the repository root. The recipe uses
-   `uv` on the admin workstation and derives the cdhash from the pinned version in the installer,
-   so run it *after* step 1 and *before* step 3.
-3. **Create the installer script** in Intune. Assign to All Devices.
+   `uv` on the admin workstation and derives the cdhash from the scanner version pinned in the
+   installer template.
+3. **Upload the generated `"$installer_dir/installer.sh"`** to Intune, not the source template.
+   Assign to All Devices.
 4. **Create both custom attributes.** Assign to All Devices.
 5. **Create the uninstaller.** Leave it unassigned.
 6. **Apply the recording rules and alert rules** to your observability stack.
 7. **Build the dashboard**, pointing the aggregate panels at the recording rules.
 
-Steps 2 and 3 recur together on every scanner version bump. Wire them into one script if you can.
+When the pinned scanner version changes, rebuild the installer and redeploy the PPPC profile before
+uploading the new script.
 
 ## Proving it works
 
