@@ -14,7 +14,7 @@ reader: operator
 | macOS endpoints enrolled in Intune | Supervised, with the MDM agent installed |
 | Graph permissions | `DeviceManagementConfiguration.ReadWrite.All`, `DeviceManagementManagedDevices.Read.All` |
 | A log store | Grafana Cloud Loki here; anything that accepts NDJSON over HTTP works |
-| A push credential | Push-only, single-stack, rotatable - [read this first](telemetry.md#the-credential-problem) |
+| A provisioned Loki token file | Root-only and push-only. See [the file requirements](telemetry.md#the-credential-problem). |
 | `/usr/bin/python3` on endpoints | Ships with the Xcode Command Line Tools |
 
 The endpoint scripts are POSIX `sh` and stdlib Python 3. No third-party runtime dependencies on the
@@ -45,13 +45,14 @@ The order is not arbitrary - the PPPC profile must exist before the binary it au
    installer_dir=$(mktemp -d) && just build-installer > "$installer_dir/installer.sh"
    ```
 
-   If the build succeeds, fill in `LOKI_URL`, `LOKI_TOKEN`, `PROJECT_ROOTS` and the catalog source in
+   If the build succeeds, fill in `LOKI_URL`, `PROJECT_ROOTS` and the catalog source in
    the generated `"$installer_dir/installer.sh"`. Do not commit this file.
 2. **Deploy the PPPC profile** with `just pppc-deploy` from the repository root. The recipe uses
    `uv` on the admin workstation and derives the cdhash from the scanner version pinned in the
    installer template.
 3. **Upload the generated `"$installer_dir/installer.sh"`** to Intune, not the source template.
-   Assign to All Devices.
+   Before assigning it, provision the [Loki token file](telemetry.md#the-credential-problem) on the
+   intended devices.
 4. **Create both custom attributes.** Assign to All Devices.
 5. **Create the uninstaller.** Leave it unassigned.
 6. **Apply the recording rules and alert rules** to your observability stack.

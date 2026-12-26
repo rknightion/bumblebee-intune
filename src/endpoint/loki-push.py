@@ -15,6 +15,9 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import os
+import stat
+import subprocess
 import sys
 import time
 import urllib.error
@@ -26,6 +29,54 @@ CHUNK_MAX_LINES = 20_000
 TARGET_BYTES_PER_SEC = 4 * 1024 * 1024 / 60  # ~4 MiB/min compressed (under the 5 MiB/min limit)
 RETRY_ATTEMPTS = 4
 DEFAULT_RETRY_AFTER = 5.0
+MAX_TOKEN_BYTES = 8192
+ROOT_UID = 0
+
+
+def has_no_acl(path):
+    if sys.platform != "darwin":
+        return True
+    # On macOS, an ACL can grant access independently of the mode bits.
+    listing = subprocess.run(
+        ["/bin/ls", "-lde", "--", path], capture_output=True, check=False, timeout=5
+    )
+    return listing.returncode == 0 and len(listing.stdout.splitlines()) == 1
+
+
+def load_token(path):
+    parent, name = os.path.split(path)
+    parent = parent or "."
+    try:
+        directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(directory)
+            if info.st_uid != ROOT_UID or stat.S_IMODE(info.st_mode) != 0o700:
+                raise ValueError
+            if not has_no_acl(parent):
+                raise ValueError
+
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            with os.fdopen(fd, "rb") as token_file:
+                info = os.fstat(token_file.fileno())
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != ROOT_UID
+                    or stat.S_IMODE(info.st_mode) not in (0o400, 0o600)
+                    or info.st_nlink != 1
+                    or not has_no_acl(path)
+                ):
+                    raise ValueError
+                value = token_file.read(MAX_TOKEN_BYTES + 2)
+        finally:
+            os.close(directory)
+        if value.endswith(b"\n"):
+            value = value[:-1]
+        if not value or len(value) > MAX_TOKEN_BYTES or any(not 33 <= b <= 126 for b in value):
+            raise ValueError
+        return value.decode("ascii")
+    except (OSError, ValueError, subprocess.SubprocessError) as _error:
+        print("loki-push: missing or unsafe token file", file=sys.stderr)
+        return None
 
 
 def post_chunk(url, token, stream_labels, values):
@@ -38,18 +89,18 @@ def post_chunk(url, token, stream_labels, values):
         data=body_gz,
         method="POST",
         headers={
-            "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
             "Content-Encoding": "gzip",
             "User-Agent": "bumblebee-loki-push/0.4",
         },
     )
+    req.add_unredirected_header("Authorization", f"Bearer {token}")
     for attempt in range(1, RETRY_ATTEMPTS + 1):
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
-                return resp.status, len(body_gz), None
+                return resp.status, len(body_gz)
         except urllib.error.HTTPError as e:
-            preview = e.read()[:300].decode("utf-8", errors="replace")
+            e.close()  # Never include response bodies in logs.
             if e.code == 429 and attempt < RETRY_ATTEMPTS:
                 ra = DEFAULT_RETRY_AFTER
                 hdr = e.headers.get("Retry-After") if e.headers else None
@@ -58,13 +109,13 @@ def post_chunk(url, token, stream_labels, values):
                         ra = float(hdr)
                     except ValueError:
                         pass
-                print(f"loki-push: 429 attempt={attempt} sleep={ra}s: {preview}", file=sys.stderr)
+                print(f"loki-push: 429 attempt={attempt} sleep={ra}s", file=sys.stderr)
                 time.sleep(ra)
                 continue
-            return e.code, len(body_gz), preview
-        except Exception as e:  # noqa: BLE001 - Report a transport failure and keep processing chunks.
-            return None, len(body_gz), str(e)
-    return 429, len(body_gz), "exhausted retries"
+            return e.code, len(body_gz)
+        except Exception:  # noqa: BLE001 - Report a transport failure without untrusted details.
+            return None, len(body_gz)
+    return 429, len(body_gz)
 
 
 def iter_chunks(lines):
@@ -81,14 +132,20 @@ def iter_chunks(lines):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-token-file":
+        return 0 if load_token(sys.argv[2]) is not None else 1
+
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--url", required=True)
-    ap.add_argument("--token", required=True)
+    ap.add_argument("--token-file", required=True)
     ap.add_argument("--profile", required=True)
     ap.add_argument("--hostname", required=True)
     ap.add_argument("--mode", default="")
     ap.add_argument("ndjson_file")
     args = ap.parse_args()
+    token = load_token(args.token_file)
+    if token is None:
+        return 1
 
     by_type = defaultdict(list)
     n_lines = 0
@@ -126,13 +183,13 @@ def main():
                 counter += 1
             total += 1
             t0 = time.time()
-            status, gz_len, err = post_chunk(args.url, args.token, labels, values)
+            status, gz_len = post_chunk(args.url, token, labels, values)
             if status in (200, 204):
                 ok += 1
             else:
                 failed += 1
                 print(
-                    f"loki-push: chunk failed record_type={rec_type} lines={len(chunk)} status={status} err={err}",
+                    f"loki-push: chunk failed record_type={rec_type} lines={len(chunk)} status={status}",
                     file=sys.stderr,
                 )
             # pace to target compressed throughput

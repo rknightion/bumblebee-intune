@@ -2,9 +2,9 @@
 # bumblebee Intune UNINSTALL (macOS, deviceShellScript). Runs as root.
 #
 # Unassigning the installer does NOT remove anything: the four LaunchDaemons
-# keep running forever, the staged binary stays, and /var/db/bumblebee/env
-# keeps a live Loki push token on disk. Intune has no uninstall semantics for
-# a deviceShellScript, so removal has to be its own assigned script.
+# keep running, and the staged binary and state directory stay in place.
+# Intune has no uninstall semantics for a deviceShellScript, so removal has
+# to be its own assigned script.
 #
 # HOW TO USE: assign this to the devices you want bumblebee removed from, and
 # make sure the "Bumblebee installer" script is NOT also assigned to them --
@@ -50,9 +50,9 @@ fi
 /bin/rm -rf "$STAGE_DIR"
 /bin/rm -f "$RUN"
 
-# 4. Remove state. $DB_DIR holds the Loki push token in `env`, so this is the
-#    part that actually matters for credential hygiene -- overwrite before
-#    unlinking so the bytes are not left in free space.
+# 4. Remove state. The env file holds the endpoint URL and catalog settings.
+#    Retain the existing env cleanup, then remove the whole state directory,
+#    including the separately provisioned loki-token file.
 if [ -f "$DB_DIR/env" ]; then
   /usr/bin/perl -e 'open(F,">","/var/db/bumblebee/env") or exit 0; print F "\0" x 4096; close F;' 2>/dev/null || true
 fi

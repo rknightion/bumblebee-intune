@@ -83,10 +83,9 @@ is flagged where it matters.
 
 !!! warning "This is a reference, not a product"
 
-    Copy it, read the comments, and change the parts that do not fit. The credentials, scan roots and
-    thresholds are all deliberately placeholders. In particular, read
-    [the note on the Loki token](telemetry.md#the-credential-problem) before you deploy: Intune has no
-    secret-vaulting for script content.
+    Copy it, read the comments, and change the parts that do not fit. Set the endpoint URL, scan
+    roots and thresholds, and provision the [Loki token file](telemetry.md#the-credential-problem)
+    before deployment.
 
 ## Source
 
