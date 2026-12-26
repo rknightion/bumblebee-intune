@@ -149,7 +149,7 @@ def mobileconfig_b64(code_req, version):
             f"Grants Full Disk Access to the bumblebee scanner v{version} at {STAGED_PATH}. "
             "A root LaunchDaemon still needs FDA for TCC-protected paths; without this the "
             "scan silently skips them. The code requirement is a cdhash and is therefore "
-            "version-specific - re-run deploy_bumblebee_pppc.py whenever BUMBLEBEE_VERSION "
+            "version-specific - re-run src/intune/deploy-pppc.py whenever BUMBLEBEE_VERSION "
             "changes."
         ),
         "PayloadOrganization": "Example Org",
@@ -197,7 +197,7 @@ def create(g):
     desc = (
         f"Grants Full Disk Access to bumblebee v{version} at {STAGED_PATH} so the root "
         "LaunchDaemons can read TCC-protected paths. Code requirement is a cdhash and is "
-        "VERSION-SPECIFIC: re-run deploy/deploy_bumblebee_pppc.py after any "
+        "VERSION-SPECIFIC: re-run src/intune/deploy-pppc.py after any "
         "BUMBLEBEE_VERSION bump or FDA is silently lost. Verify with the `fda` field on "
         "bumblebee's catalog_health records in Loki."
     )
