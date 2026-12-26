@@ -12,23 +12,38 @@
 # status=not_installed (the installer has never run here). Collapsing both into
 # one "no_run" made a healthy just-upgraded host look identical to a failed
 # deployment for up to 24h, since the attribute only re-evaluates daily.
-SUMMARY_DIR="/var/db/bumblebee/summary"
+DB_DIR="/var/db/bumblebee"
+SUMMARY_DIR="$DB_DIR/summary"
+VERSION_FILE="$DB_DIR/install.version"
 if [ ! -d "$SUMMARY_DIR" ] || [ -z "$(/bin/ls -A "$SUMMARY_DIR" 2>/dev/null)" ]; then
-  if [ -f "/var/db/bumblebee/install.version" ]; then
-    echo "status=pending_scan version=$(cat /var/db/bumblebee/install.version 2>/dev/null)"
+  if [ -f "$VERSION_FILE" ]; then
+    ver="$(/usr/bin/tr -d '[:space:]' < "$VERSION_FILE" 2>/dev/null || true)"
+    echo "status=pending_scan version=${ver:-?}"
   else
     echo "status=not_installed"
   fi
   exit 0
 fi
 
-/usr/bin/python3 - "$SUMMARY_DIR" <<'PY'
+/usr/bin/python3 - "$SUMMARY_DIR" "$VERSION_FILE" <<'PY'
 import glob, json, os, sys
 
-paths = sorted(glob.glob(os.path.join(sys.argv[1], "*.json")))
+
+def read_version(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read().strip() or "?"
+    except OSError:
+        return "?"
+
+
+summary_dir, version_file = sys.argv[1], sys.argv[2]
+paths = sorted(glob.glob(os.path.join(summary_dir, "*.json")))
 if not paths:
-    print("status=pending_scan" if os.path.exists("/var/db/bumblebee/install.version")
-          else "status=not_installed")
+    if os.path.exists(version_file):
+        print(f"status=pending_scan version={read_version(version_file)}")
+    else:
+        print("status=not_installed")
     raise SystemExit(0)
 
 profiles, bad = [], 0
@@ -85,6 +100,7 @@ fields = [
     ("diag", agg["diag"]),
     ("files", agg["files"]),
     ("scanner", scanner),
+    ("version", read_version(version_file)),
     ("host", host),
     ("oldest_scan", oldest_scan or "?"),
     ("newest_scan", newest_scan or "?"),
