@@ -23,7 +23,10 @@ like good news:
 
 None of those produce an error. This repository is the deployment shape that catches them.
 
-**Documentation: <https://m7kni.io/bumblebee-intune/>**
+Follow the [getting-started guide](https://m7kni.io/bumblebee-intune/getting-started/)
+for deployment order and checks that confirm scanning and telemetry work. The
+installer fetches [Bumblebee exposure catalogs](https://github.com/rknightion/bumblebee-catalog/releases/latest)
+so scans can match packages against published malware advisories.
 
 ## Deployment architecture
 
