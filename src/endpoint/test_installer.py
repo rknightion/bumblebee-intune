@@ -418,7 +418,7 @@ class InstallerIdempotencyAndBootout(unittest.TestCase):
             self.assertEqual(res3.returncode, 0, res3.stderr)
             self.assertNotIn("bootstrap", (work / "launchctl.log").read_text())
 
-    def test_uninstall_bootout_verification(self):
+    def uninstall_script(self, process_tool: str = "false") -> str:
         uninstall_raw = UNINSTALL.read_text()
         replacements = {
             "/var/db/bumblebee": "./db",
@@ -428,10 +428,55 @@ class InstallerIdempotencyAndBootout(unittest.TestCase):
             "/Library/LaunchDaemons": "./daemons",
             "$(id -u)": "0",
             "/bin/launchctl": "./launchctl",
-            "/usr/bin/pgrep": "false",
-            "/usr/bin/pkill": "false",
+            "/usr/bin/pgrep": f"{process_tool} pgrep",
+            "/usr/bin/pkill": f"{process_tool} pkill",
+            "sleep 2": ":",
         }
-        uninstall_script = rewrite_paths(uninstall_raw, replacements)
+        return rewrite_paths(uninstall_raw, replacements)
+
+    def test_uninstall_stops_only_managed_scans(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            setup_launchctl_mock(work)
+            (work / "stage/bin").mkdir(parents=True)
+            (work / "stage/bin/bumblebee").touch()
+            tool = work / "process"
+            tool.write_text(
+                """#!/usr/bin/env python3
+import re, sys
+from pathlib import Path
+
+cmd, *args, pattern = sys.argv[1:]
+uid = args[args.index('-U') + 1] if '-U' in args else None
+scan = './stage/bin/bumblebee scan'
+matched = False
+for name, owner, command in [('scan', '0', scan), ('user', '501', scan), ('other', '0', 'echo ' + scan)]:
+    if uid not in (None, owner) or not re.search(pattern, command):
+        continue
+    if name == 'scan' and Path('stopped').exists():
+        continue
+    matched = True
+    with open('selected', 'a') as log:
+        print(cmd, name, file=log)
+    if cmd == 'pgrep':
+        print(name)
+    elif name == 'scan' and '-9' in args:
+        Path('stopped').touch()
+sys.exit(0 if matched else 1)
+"""
+            )
+            tool.chmod(0o755)
+            result = run_sh(work, self.uninstall_script("./process"))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((work / "stopped").exists())
+            self.assertEqual(
+                (work / "selected").read_text().splitlines(),
+                ["pgrep scan", "pkill scan", "pkill scan"],
+            )
+            self.assertFalse((work / "stage").exists())
+
+    def test_uninstall_bootout_verification(self):
+        uninstall_script = self.uninstall_script()
 
         def seed_uninstall(work: Path) -> None:
             setup_launchctl_mock(work)
