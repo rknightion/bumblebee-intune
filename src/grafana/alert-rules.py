@@ -105,36 +105,6 @@ FINDING_FIELDS = (
 FINDING_BY = "sum by (host, ecosystem, package_name, version, catalog_id, root_kind)"
 
 
-def logql(expr, ref="A"):
-    return {
-        "refId": ref,
-        "datasourceUid": DS,
-        "relativeTimeRange": {"from": 172800, "to": 0},
-        "model": {
-            "refId": ref,
-            "datasource": {"type": "loki", "uid": DS},
-            "expr": expr,
-            "queryType": "instant",
-            "intervalMs": 1000,
-            "maxDataPoints": 43200,
-        },
-    }
-
-
-def threshold(expression):
-    return {
-        "refId": "condition",
-        "datasourceUid": "__expr__",
-        "relativeTimeRange": {"from": 172800, "to": 0},
-        "model": {
-            "refId": "condition",
-            "type": "math",
-            "expression": expression,
-            "datasource": {"type": "__expr__", "uid": "__expr__"},
-        },
-    }
-
-
 def rule(
     uid,
     title,
@@ -145,26 +115,16 @@ def rule(
     description,
     lookback,
     for_="5m",
-    extra_labels=None,
     panel="50",
     interval="5m",
 ):
-    labels = {"domain": "security", "severity": severity, "source": "bumblebee"}
-    labels.update(extra_labels or {})
     return {
         "uid": uid,
         "title": title,
-        "condition": "condition",
-        "folderUID": FOLDER,
-        "ruleGroup": f"no_group_for_rule_{uid}",
-        "orgID": 1,
+        "expr": expr,
+        "condition": condition,
         "for": for_,
-        # NoData is deliberately OK on every rule: these are laptops, and one
-        # that is switched off must never page.
-        "noDataState": "OK",
-        "execErrState": "Error",
-        "isPaused": False,
-        "labels": labels,
+        "labels": {"domain": "security", "severity": severity, "source": "bumblebee"},
         # __panelId__ decides where "View panel" lands from the alert. Point each
         # rule at the panel that shows the thing it fired on: a link to the
         # findings table from a catalog-health alert sends the responder to a
@@ -175,7 +135,6 @@ def rule(
             "summary": summary,
             "description": description,
         },
-        "data": [logql(expr), threshold(condition)],
         "lookback": lookback,
         "interval": interval,
     }
@@ -476,18 +435,6 @@ if SERVER_DEVICE_IDS:
     )
 
 
-def gcx_api(path, method=None, body=None):
-    cmd = ["gcx", "api", path, "-o", "json"]
-    if method:
-        cmd += ["-X", method]
-    if body is not None:
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tmp:
-            json.dump(body, tmp)
-        cmd += ["-d", f"@{tmp.name}"]
-    p = subprocess.run(cmd, check=False, capture_output=True, text=True)
-    return p.returncode, p.stdout.strip(), p.stderr.strip()
-
-
 RESOURCE_SUBDIR = "alertrules.v0alpha1.rules.alerting.grafana.app"
 
 
@@ -519,12 +466,11 @@ def to_spec(r, existing_spec=None):
             # dropping them left panelRef and the annotation disagreeing.
             "annotations": dict(r["annotations"]),
             "for": r["for"],
+            # NoData is deliberately OK: a switched-off laptop must never page.
             "noDataState": "Ok",
             "execErrState": "Error",
-            # panelRef, not the __panelId__ annotation, is what the resource API
-            # actually stores -- the annotation is stripped just above with the
-            # other __-prefixed keys. Setting only the annotation leaves every rule
-            # linked to whatever panelID happened to be here.
+            # Keep panelRef aligned with the annotation. Setting only the
+            # annotation would leave the old panelRef unchanged.
             "panelRef": {
                 "dashboardUID": "bumblebee-fleet",
                 "panelID": int(r["annotations"]["__panelId__"]),
@@ -535,7 +481,7 @@ def to_spec(r, existing_spec=None):
                     "datasourceUID": DS,
                     "model": {
                         "datasource": {"type": "loki", "uid": DS},
-                        "expr": r["data"][0]["model"]["expr"],
+                        "expr": r["expr"],
                         "instant": True,
                         "intervalMs": 1000,
                         "maxDataPoints": 43200,
@@ -554,7 +500,7 @@ def to_spec(r, existing_spec=None):
                     # provisioning shape, where `source` sits on the query.
                     "model": {
                         "datasource": {"name": "Expression", "type": "__expr__", "uid": "__expr__"},
-                        "expression": r["data"][1]["model"]["expression"],
+                        "expression": r["condition"],
                         "intervalMs": 1000,
                         "maxDataPoints": 43200,
                         "refId": "condition",
