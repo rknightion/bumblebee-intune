@@ -49,6 +49,7 @@ if not paths:
 profiles, bad = [], 0
 agg = {"pkgs": 0, "findings": 0, "dup": 0, "supp": 0, "diag": 0, "files": 0}
 worst_status, any_timeout = "complete", False
+no_catalog, missing_status = False, False
 oldest_scan, newest_scan = None, None
 scanner, host, errs = "?", "?", []
 
@@ -58,6 +59,8 @@ for p in paths:
         with open(p, encoding="utf-8") as fh:
             s = json.load(fh)
     except Exception:
+        s = None
+    if not isinstance(s, dict):
         bad += 1
         profiles.append(f"{name}:unreadable")
         continue
@@ -72,7 +75,10 @@ for p in paths:
     st = s.get("status", "?")
     to = bool(s.get("timed_out"))
     any_timeout = any_timeout or to
-    if st != "complete":
+    no_catalog = no_catalog or s.get("catalog_effective") == 0
+    if "status" not in s:
+        missing_status = True
+    elif st != "complete":
         worst_status = st
     profiles.append(f"{name}:{st}{'/timeout' if to else ''}:{s.get('findings_emitted', 0)}")
 
@@ -84,6 +90,15 @@ for p in paths:
     host = (s.get("endpoint") or {}).get("hostname", host)
     if s.get("error"):
         errs.append(str(s["error"]).replace(" ", "_")[:80])
+
+# Fallbacks must not mask an explicit non-complete scanner status.
+if bad == len(paths):
+    worst_status = "parse_error"
+elif worst_status == "complete":
+    if bad or no_catalog:
+        worst_status = "degraded"
+    elif missing_status:
+        worst_status = "?"
 
 # timed_out is called out separately from status because bumblebee reports
 # status=complete on a timeout (a deadline is not an error upstream), so
