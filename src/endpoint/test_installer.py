@@ -59,10 +59,15 @@ class InstallerBuild(unittest.TestCase):
                     self.fail(f"No here-document writes {filename} in the installer")
                 self.assertEqual(writer["payload"], (ROOT / "src/endpoint" / filename).read_bytes())
 
-    def test_installer_requires_protected_token_file_before_acquiring_release(self):
+    def test_failure_diagnostic_for_token_preflight(self):
         built = build_installer(ROOT)
         self.assertEqual(built.returncode, 0, built.stderr.decode())
-        for state in ("missing", "group-readable", "symlink"):
+        for state, category in (
+            ("missing", "missing token file"),
+            ("group-readable", "unsafe token file"),
+            ("symlink", "unsafe token path"),
+            ("invalid", "invalid token file contents"),
+        ):
             with self.subTest(state=state), tempfile.TemporaryDirectory() as temp:
                 work = Path(temp)
                 db = work / "db"
@@ -76,6 +81,9 @@ class InstallerBuild(unittest.TestCase):
                     token_file.chmod(0o640)
                 elif state == "symlink":
                     token_file.symlink_to(fixture)
+                elif state == "invalid":
+                    fixture.write_text("test-only-value with spaces\n")
+                    fixture.rename(token_file)
 
                 download = work / "download"
                 download.write_text("#!/bin/sh\ntouch download-attempted\nexit 1\n")
@@ -108,7 +116,8 @@ class InstallerBuild(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertFalse((work / "download-attempted").exists())
-                self.assertIn("missing or unsafe token file", result.stderr)
+                self.assertIn(category, result.stderr)
+                self.assertIn("./db/loki-token", result.stderr)
                 self.assertNotIn("test-only-value", result.stderr + result.stdout)
 
     def test_build_rejects_missing_inputs(self):
@@ -149,6 +158,7 @@ def rewrite_paths(script: str, replacements: dict[str, str]) -> str:
 def setup_launchctl_mock(work: Path) -> Path:
     (work / "loaded").mkdir(exist_ok=True)
     (work / "fail_bootout").mkdir(exist_ok=True)
+    (work / "fail_bootstrap").mkdir(exist_ok=True)
     (work / "already_exited").mkdir(exist_ok=True)
     (work / "async_bootout").mkdir(exist_ok=True)
     mock = work / "launchctl"
@@ -186,6 +196,9 @@ def setup_launchctl_mock(work: Path) -> Path:
         "    sys.exit(0)\n"
         'if cmd == "bootstrap":\n'
         '    label = Path(sys.argv[3]).name.removesuffix(".plist")\n'
+        '    if (Path("fail_bootstrap") / label).exists():\n'
+        '        sys.stderr.write("Bootstrap failed: 5: Input/output error\\n")\n'
+        "        sys.exit(5)\n"
         '    (Path("loaded") / label).touch()\n'
         "    sys.exit(0)\n"
         "sys.exit(1)\n"
@@ -432,6 +445,20 @@ class InstallerIdempotencyAndBootout(unittest.TestCase):
             res2 = run_sh(work, script)
             self.assertEqual(res2.returncode, 0, res2.stderr)
             self.assertNotIn("bootstrap", (work / "launchctl.log").read_text())
+
+    def test_failure_diagnostic_names_daemon_when_bootstrap_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            script, _, _ = setup_installer_sandbox(work, self.built_installer)
+            marker = work / "db/install.version"
+            marker.write_text("previous\n")
+            label = LABELS[0]
+            (work / "fail_bootstrap" / label).touch()
+
+            result = run_sh(work, script)
+            self.assertEqual(result.returncode, 5, result.stderr)
+            self.assertIn(f"bootstrap failed for {label}", result.stderr)
+            self.assertFalse(marker.exists())
 
     def test_failed_interval_drift_repair_invalidates_completion_marker(self):
         with tempfile.TemporaryDirectory() as temp:
