@@ -146,7 +146,7 @@ It must:
 - Boot out every daemon label, **including the legacy ones** from earlier versions of your own
   deployment. Labels you have renamed are still loaded on machines that have not run the new
   installer.
-- Kill any in-flight scan.
+- Stop root scans running the staged scanner.
 - Remove the staged tree, the wrapper, the daemon plists and the logs.
 - Remove the state directory, including the [Loki token file](telemetry.md#the-credential-problem).
 

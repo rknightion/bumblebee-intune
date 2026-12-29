@@ -74,11 +74,12 @@ if [ -n "$failed_labels" ]; then
 fi
 
 # 2. Give any in-flight scan a moment to notice, then stop it.
-if /usr/bin/pgrep -f "$STAGE_DIR/bin/bumblebee" >/dev/null 2>&1; then
-  /usr/bin/pkill -f "$STAGE_DIR/bin/bumblebee" 2>/dev/null || true
+scan_pattern="^$STAGE_DIR/bin/bumblebee( |$)"
+if /usr/bin/pgrep -U 0 -f "$scan_pattern" >/dev/null 2>&1; then
+  /usr/bin/pkill -U 0 -f "$scan_pattern" 2>/dev/null || true
   sleep 2
-  /usr/bin/pkill -9 -f "$STAGE_DIR/bin/bumblebee" 2>/dev/null || true
-  if remaining=$(/usr/bin/pgrep -f "$STAGE_DIR/bin/bumblebee" 2>/dev/null) && [ -n "$remaining" ]; then
+  /usr/bin/pkill -9 -U 0 -f "$scan_pattern" 2>/dev/null || true
+  if remaining=$(/usr/bin/pgrep -U 0 -f "$scan_pattern" 2>/dev/null) && [ -n "$remaining" ]; then
     log "ERROR: scan process still running after SIGKILL (pids: $(printf '%s' "$remaining" | /usr/bin/tr '\n' ' '))"
     exit 1
   fi
