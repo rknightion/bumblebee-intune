@@ -132,16 +132,16 @@ check: tier-check fmt-check lint typecheck test docs-check
 tier-check *args:
     uv run --locked python src/grafana/check-tier-consistency.py {{ args }}
 
-# dry-run diff of Grafana alert rules against the deployed state (gcx auth required; pass --context)
+# preview Grafana alert rules without pushing them (gcx auth required)
 [group('infra')]
 alerts-plan context:
-    uv run --locked python src/grafana/alert-rules.py --context {{ context }}
+    uv run --locked python src/grafana/alert-rules.py --context {{ quote(context) }}
 
 # apply Grafana alert rule changes -- mutates the Bumblebee Alerts folder (gcx auth required)
 [confirm('apply Grafana alert rule changes now?')]
 [group('infra')]
 alerts-apply context:
-    uv run --locked python src/grafana/alert-rules.py --context {{ context }} --apply
+    uv run --locked python src/grafana/alert-rules.py --context {{ quote(context) }} --apply
 
 # show current Full Disk Access PPPC profile status via Microsoft Graph (creds required)
 [group('infra')]

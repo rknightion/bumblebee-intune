@@ -7,13 +7,12 @@
 """Reconcile the Grafana alert rules for the bumblebee deployment.
 
 Run from the repository root:
-    uv run --locked python src/grafana/alert-rules.py          # dry run, prints the diff
-    uv run --locked python src/grafana/alert-rules.py --apply
+    uv run --locked python src/grafana/alert-rules.py --context '<your-gcx-context>'  # dry run
+    uv run --locked python src/grafana/alert-rules.py --context '<your-gcx-context>' --apply
 
-Auth/routing come from the `gcx` CLI's current context. Pass --context
-explicitly on every call: the current-context is global mutable state shared by
-every process on the machine, and an empty result from the wrong stack is
-indistinguishable from an empty result from the right one.
+The required --context selects the `gcx` context for authentication and routing.
+The default context can change between calls, and an empty result from the wrong
+stack is indistinguishable from an empty result from the right one.
 Rules live in the API-managed `Bumblebee Alerts` folder (uid bumblebee-alerts),
 NOT the `Bumblebee` folder -- that one is GitSync-managed and Grafana refuses
 API rules there ("cannot store rules in folder managed by Git Sync").
@@ -571,11 +570,15 @@ def to_spec(r, existing_spec=None):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--context", required=True, help="gcx context to use for both pull and push")
     ap.add_argument("--apply", action="store_true", help="write the rules (default is a dry run)")
     a = ap.parse_args()
+    if not a.context.strip():
+        ap.error("--context must not be blank")
 
+    gcx = ["gcx", "--context", a.context]
     workdir = tempfile.mkdtemp(prefix="bumblebee-rules-")
-    rc, out, err = run(["gcx", "resources", "pull", "alertrules", "-p", workdir])
+    rc, out, err = run([*gcx, "resources", "pull", "alertrules", "-p", workdir])
     if rc != 0:
         print(f"pull failed: {err or out}", file=sys.stderr)
         sys.exit(1)
@@ -627,7 +630,7 @@ def main():
     for p in rules_dir.glob("*.json"):
         if p.name not in keep:
             p.unlink()
-    rc, out, err = run(["gcx", "resources", "push", "-p", workdir])
+    rc, out, err = run([*gcx, "resources", "push", "-p", workdir])
     if rc != 0:
         print(f"push failed: {err or out}", file=sys.stderr)
         sys.exit(1)
