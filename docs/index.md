@@ -53,7 +53,7 @@ have.
 ```
 Intune deviceShellScript (root, daily)
   └── downloads pinned bumblebee release, verifies SHA256
-      writes /usr/local/bin/bumblebee-run + helpers
+      writes /usr/local/libexec/bumblebee/bumblebee-run + helpers
       loads four LaunchDaemons
                 │
                 ├── findings/baseline    every 4h   fast, bounded, no dependency caches

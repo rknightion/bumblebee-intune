@@ -20,7 +20,7 @@ DAEMON_DIR=/Library/LaunchDaemons
 STAGE_DIR=/usr/local/libexec/bumblebee
 DB_DIR=/var/db/bumblebee
 LOG_DIR=/var/log/bumblebee
-RUN=/usr/local/bin/bumblebee-run
+OLD_RUN=/usr/local/bin/bumblebee-run
 
 log() { /bin/echo "$(date -u +%FT%TZ) bumblebee-uninstall: $*" >&2; }
 
@@ -74,20 +74,21 @@ if [ -n "$failed_labels" ]; then
 fi
 
 # 2. Give any in-flight scan a moment to notice, then stop it.
-if /usr/bin/pgrep -f "$STAGE_DIR/bin/bumblebee" >/dev/null 2>&1; then
-  /usr/bin/pkill -f "$STAGE_DIR/bin/bumblebee" 2>/dev/null || true
+scan_pattern="^$STAGE_DIR/bin/bumblebee( |$)"
+if /usr/bin/pgrep -U 0 -f "$scan_pattern" >/dev/null 2>&1; then
+  /usr/bin/pkill -U 0 -f "$scan_pattern" 2>/dev/null || true
   sleep 2
-  /usr/bin/pkill -9 -f "$STAGE_DIR/bin/bumblebee" 2>/dev/null || true
-  if remaining=$(/usr/bin/pgrep -f "$STAGE_DIR/bin/bumblebee" 2>/dev/null) && [ -n "$remaining" ]; then
+  /usr/bin/pkill -9 -U 0 -f "$scan_pattern" 2>/dev/null || true
+  if remaining=$(/usr/bin/pgrep -U 0 -f "$scan_pattern" 2>/dev/null) && [ -n "$remaining" ]; then
     log "ERROR: scan process still running after SIGKILL (pids: $(printf '%s' "$remaining" | /usr/bin/tr '\n' ' '))"
     exit 1
   fi
   log "terminated running scans"
 fi
 
-# 3. Remove the staged payload and the wrapper.
+# 3. Remove the staged wrapper with its helpers, then the legacy copy.
 /bin/rm -rf "$STAGE_DIR"
-/bin/rm -f "$RUN"
+if [ ! -L "${OLD_RUN%/*}" ]; then /bin/rm -f "$OLD_RUN"; fi
 
 # 4. Remove state. The env file holds the endpoint URL and catalog settings.
 #    Retain the existing env cleanup, then remove the whole state directory,

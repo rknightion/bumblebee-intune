@@ -160,6 +160,7 @@ sys.exit(shipper["main"]())
             env={
                 "LOG_DIR": ".",
                 "DAEMON_DIR": ".",
+                "RUN": "./run.sh",
                 "FINDINGS_INTERVAL": "60",
                 "PROJECT_ROOTS": "*/repos */src",
             },

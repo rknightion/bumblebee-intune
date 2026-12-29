@@ -50,7 +50,7 @@
 # throughput target.
 set -eu
 
-INSTALL_VERSION="2026-12-26-endpoint-hardening-008"
+INSTALL_VERSION="2026-12-29-staged-wrapper-009"
 
 # --- pinned scanner release ---------------------------------------------
 # Bump these three together. SHA256s come from the release's checksums.txt:
@@ -91,7 +91,8 @@ STAGED_CURATED="$STAGE_DIR/threat_intel"
 BIN_VERSION_FILE="$STAGE_DIR/.bumblebee.version"
 
 # --- runtime paths ---
-RUN=/usr/local/bin/bumblebee-run
+RUN="$STAGE_DIR/bumblebee-run"
+OLD_RUN=/usr/local/bin/bumblebee-run
 LOKI_PY="$STAGE_DIR/loki-push.py"
 CAT_SELECT_PY="$STAGE_DIR/catalog-select.py"
 DB_DIR=/var/db/bumblebee
@@ -153,7 +154,25 @@ fi
 loki_push_source | /usr/bin/python3 -I - --check-token-file "$LOKI_TOKEN_FILE"
 
 # --- directories ---
-/bin/mkdir -p "$DB_DIR" "$LOG_DIR" "$STAGE_DIR/bin" "$CATALOG_BASE" "$OSV_DIR" "$PROBE_DIR"
+/usr/bin/python3 -I - "$STAGE_DIR" <<'PY'
+import stat, sys
+from pathlib import Path
+
+STAGE_UID = 0
+stage = Path(sys.argv[1])
+for path in (stage.parent.parent, stage.parent, stage, stage / 'bin'):
+    try:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            path.mkdir(mode=0o755)
+            info = path.lstat()
+    except OSError as exc:
+        sys.exit(f'bumblebee-installer: ERROR: cannot prepare {path}: {exc}')
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != STAGE_UID or info.st_mode & 0o022:
+        sys.exit(f'bumblebee-installer: ERROR: {path} must be a real root-owned directory writable only by root')
+PY
+/bin/mkdir -p "$DB_DIR" "$LOG_DIR" "$CATALOG_BASE" "$OSV_DIR" "$PROBE_DIR"
 /usr/sbin/chown root:wheel "$DB_DIR" "$LOG_DIR" "$STAGE_DIR" "$STAGE_DIR/bin" "$CATALOG_BASE" "$OSV_DIR" "$PROBE_DIR"
 /bin/chmod 755 "$LOG_DIR" "$STAGE_DIR" "$STAGE_DIR/bin"
 /bin/chmod 700 "$DB_DIR"
@@ -252,24 +271,26 @@ umask 022
 
 # --- idempotency gate ---
 helpers_ready() {
-  [ -f "$RUN" ] && [ -x "$RUN" ] &&
-  [ -f "$CAT_SELECT_PY" ] && [ -x "$CAT_SELECT_PY" ] &&
-  [ -f "$LOKI_PY" ] && [ -x "$LOKI_PY" ]
+  for helper in "$RUN" "$CAT_SELECT_PY" "$LOKI_PY"; do
+    [ ! -L "$helper" ] && [ -f "$helper" ] && [ -x "$helper" ] || return 1
+  done
 }
 plists_ready() {
   for l in $LABELS; do
     [ -f "$DAEMON_DIR/$l.plist" ] || return 1
   done
-  /usr/bin/python3 - "$DAEMON_DIR" "$FINDINGS_INTERVAL" <<'PY'
+  /usr/bin/python3 -I - "$DAEMON_DIR" "$FINDINGS_INTERVAL" "$RUN" "$LABELS" <<'PY'
 import os, plistlib, sys
-daemon_dir, want = sys.argv[1], int(sys.argv[2])
-for label in ("com.bumblebee.findings-baseline", "com.bumblebee.findings-project"):
+daemon_dir, want, wrapper = sys.argv[1:4]
+for label in sys.argv[4].split():
     try:
         with open(os.path.join(daemon_dir, f"{label}.plist"), "rb") as fh:
             doc = plistlib.load(fh)
     except Exception:
         raise SystemExit(1)
-    if not isinstance(doc, dict) or doc.get("StartInterval") != want:
+    if not isinstance(doc, dict) or doc.get("ProgramArguments", [])[:1] != [wrapper]:
+        raise SystemExit(1)
+    if label.startswith('com.bumblebee.findings-') and doc.get("StartInterval") != int(want):
         raise SystemExit(1)
 PY
 }
@@ -287,21 +308,29 @@ fi
 # that causes the next run to short-circuit on stale loaded jobs.
 /bin/rm -f "$VERSION_FILE"
 
+stage_helper() {
+  dest=$1; shift
+  tmp=$(/usr/bin/mktemp "$STAGE_DIR/.helper.XXXXXXXX")
+  trap '/bin/rm -f "$tmp"' EXIT
+  "$@" > "$tmp"
+  /usr/sbin/chown root:wheel "$tmp"
+  /bin/chmod 755 "$tmp"
+  /usr/bin/python3 -I -c 'import os, sys; os.replace(*sys.argv[1:])' "$tmp" "$dest"
+  trap - EXIT
+}
+
 # --- catalog-select.py (schema-coherent catalog staging) ---
-/bin/cat > "$CAT_SELECT_PY" <<'PYTHON_EOF_BUMBLEBEE_CATSELECT'
+stage_helper "$CAT_SELECT_PY" /bin/cat <<'PYTHON_EOF_BUMBLEBEE_CATSELECT'
 @@EMBED:catalog-select.py@@
 PYTHON_EOF_BUMBLEBEE_CATSELECT
-/usr/sbin/chown root:wheel "$CAT_SELECT_PY"; /bin/chmod 755 "$CAT_SELECT_PY"
 
 # --- bumblebee-run wrapper ---
-/bin/cat > "$RUN" <<'WRAPPER_EOF_BUMBLEBEE_v4'
+stage_helper "$RUN" /bin/cat <<'WRAPPER_EOF_BUMBLEBEE_v4'
 @@EMBED:bumblebee-run.sh@@
 WRAPPER_EOF_BUMBLEBEE_v4
-/usr/sbin/chown root:wheel "$RUN"; /bin/chmod 755 "$RUN"
 
 # --- loki-push.py ---
-loki_push_source > "$LOKI_PY"
-/usr/sbin/chown root:wheel "$LOKI_PY"; /bin/chmod 755 "$LOKI_PY"
+stage_helper "$LOKI_PY" loki_push_source
 
 # --- emit the four LaunchDaemons ---
 # emit_plist <label> <mode> <profile> <max> <interval> <runatload> [extra args...]
@@ -315,7 +344,7 @@ emit_plist() {
     echo '<plist version="1.0"><dict>'
     echo "  <key>Label</key><string>$label</string>"
     echo '  <key>ProgramArguments</key><array>'
-    echo '    <string>/usr/local/bin/bumblebee-run</string>'
+    echo "    <string>$RUN</string>"
     echo "    <string>$mode</string><string>$profile</string><string>$max</string>"
     for a in "$@"; do echo "    <string>$a</string>"; done
     echo '  </array>'
@@ -400,6 +429,8 @@ if [ -n "$failed_labels" ]; then
   log "ERROR: failed to boot out LaunchDaemon(s):$failed_labels; leaving install incomplete"
   exit 1
 fi
+
+if [ ! -L "${OLD_RUN%/*}" ]; then /bin/rm -f "$OLD_RUN"; fi
 
 # Retire the single shared summary file the pre-split wrapper wrote. All four
 # daemons used to overwrite it, so the Intune exposure attribute reported
