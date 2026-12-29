@@ -50,7 +50,7 @@
 # throughput target.
 set -eu
 
-INSTALL_VERSION="2026-12-29-staged-wrapper-009"
+INSTALL_VERSION="2026-12-29-staged-wrapper-010"
 
 # --- pinned scanner release ---------------------------------------------
 # Bump these three together. SHA256s come from the release's checksums.txt:
@@ -438,7 +438,11 @@ for l in $OLD_LABELS; do
 done
 for l in $LABELS; do
   if bootout_label "$l"; then
-    /bin/launchctl bootstrap system "$DAEMON_DIR/$l.plist"
+    /bin/launchctl bootstrap system "$DAEMON_DIR/$l.plist" || {
+      status=$?
+      log "ERROR: launchctl bootstrap failed for $l; leaving install incomplete"
+      exit "$status"
+    }
     log "loaded $l"
   else
     log "ERROR: daemon $l is still loaded after bootout"

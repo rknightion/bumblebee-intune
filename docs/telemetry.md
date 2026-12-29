@@ -122,6 +122,7 @@ file with mode `0600` or `0400`. Neither may be a symlink or have an access cont
 must have exactly one hard link and contain the bearer value on one non-empty line of printable
 ASCII with no spaces, optionally ending with a newline.
 
-The installer and scheduled wrapper stop when the file is missing or unsafe. The shipper checks the
-file again before each push invocation. To rotate the credential, replace the file atomically with
-the same permissions. No installer rebuild is needed for a rotation.
+The installer and scheduled wrapper stop when the file is missing, unsafe or invalid. The log
+names the failure category and token path, but never includes the token value. The shipper checks
+the file again before each push invocation. To rotate the credential, replace the file atomically
+with the same permissions. No installer rebuild is needed for a rotation.

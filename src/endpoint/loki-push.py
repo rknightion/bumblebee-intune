@@ -13,6 +13,7 @@ Embedded into installer.sh at deploy time; edit src/endpoint/loki-push.py.
 from __future__ import annotations
 
 import argparse
+import errno
 import gzip
 import json
 import os
@@ -44,16 +45,21 @@ def has_no_acl(path):
 
 
 def load_token(path):
+    def reject(category):
+        print(f"loki-push: {category}: {path!r}", file=sys.stderr)
+
     parent, name = os.path.split(path)
     parent = parent or "."
     try:
         directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             info = os.fstat(directory)
-            if info.st_uid != ROOT_UID or stat.S_IMODE(info.st_mode) != 0o700:
-                raise ValueError
-            if not has_no_acl(parent):
-                raise ValueError
+            if (
+                info.st_uid != ROOT_UID
+                or stat.S_IMODE(info.st_mode) != 0o700
+                or not has_no_acl(parent)
+            ):
+                return reject("unsafe token directory")
 
             fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
             with os.fdopen(fd, "rb") as token_file:
@@ -65,18 +71,25 @@ def load_token(path):
                     or info.st_nlink != 1
                     or not has_no_acl(path)
                 ):
-                    raise ValueError
+                    return reject("unsafe token file")
                 value = token_file.read(MAX_TOKEN_BYTES + 2)
         finally:
             os.close(directory)
         if value.endswith(b"\n"):
             value = value[:-1]
         if not value or len(value) > MAX_TOKEN_BYTES or any(not 33 <= b <= 126 for b in value):
-            raise ValueError
+            return reject("invalid token file contents")
         return value.decode("ascii")
-    except (OSError, ValueError, subprocess.SubprocessError) as _error:
-        print("loki-push: missing or unsafe token file", file=sys.stderr)
-        return None
+    except FileNotFoundError:
+        return reject("missing token file or directory")
+    except ValueError:
+        return reject("invalid token path")
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.ENOTDIR):
+            return reject("unsafe token path")
+        return reject("cannot read token file")
+    except subprocess.SubprocessError:
+        return reject("cannot verify token file permissions")
 
 
 def post_chunk(url, token, stream_labels, values):
