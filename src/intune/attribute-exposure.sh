@@ -3,11 +3,11 @@
 # bumblebee's most recent scans matched a known-compromised package.
 #
 #   finding        -> at least one profile emitted >=1 exposure finding
-#   clean_partial  -> no findings, but the newest scan for some profile TIMED
-#                     OUT or ran with NO exposure catalog. "clean" would be a
-#                     lie: a truncated scan emits FEWER findings and still
-#                     reports status=complete, and a catalog-less scan cannot
-#                     emit findings at all.
+#   clean_partial  -> at least one readable summary and no findings, but a
+#                     summary was unreadable or a scan was incomplete, timed
+#                     out or ran with no exposure catalog. A timed-out scan
+#                     can emit fewer findings and still report status=complete;
+#                     a catalog-less scan cannot emit findings at all.
 #   clean          -> every profile completed in full, with a catalog, 0 findings
 #   stale          -> summaries exist but the newest is older than 48h
 #   pending_scan   -> installed, but no scan has completed yet. NOT a fault:
@@ -60,6 +60,8 @@ for p in paths:
         with open(p, encoding="utf-8") as fh:
             s = json.load(fh)
     except Exception:
+        s = None
+    if not isinstance(s, dict):
         degraded = True
         continue
     any_ok = True

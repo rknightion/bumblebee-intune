@@ -83,6 +83,8 @@ class AttributeScripts(unittest.TestCase):
         cases = (
             ("all unreadable", ("{",), "parse_error", "parse_error", 1),
             ("mixed", ("{", complete), "degraded", "clean_partial", 1),
+            ("non-object only", ([],), "parse_error", "parse_error", 1),
+            ("non-object and clean", ([], complete), "degraded", "clean_partial", 1),
             ("no catalog", (no_catalog, complete), "degraded", "clean_partial", 0),
             ("upstream error", (error, "{", {"findings_emitted": 0}), "error", "clean_partial", 1),
         )
