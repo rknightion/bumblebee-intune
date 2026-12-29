@@ -208,14 +208,14 @@ def setup_installer_sandbox(work: Path, installer_text: str) -> tuple[str, str, 
     token.chmod(0o600)
     (db / "install.version").write_text(f"{install_ver}\n")
 
-    stage = work / "stage"
+    stage = work / "local/libexec/bumblebee"
     (stage / "bin").mkdir(parents=True)
     binary = stage / "bin/bumblebee"
     binary.write_text("#!/bin/sh\nexit 0\n")
     binary.chmod(0o755)
     (stage / ".bumblebee.version").write_text(f"{bumblebee_ver}\n")
 
-    for helper in (stage / "catalog-select.py", stage / "loki-push.py", work / "run"):
+    for helper in (stage / "catalog-select.py", stage / "loki-push.py", stage / "bumblebee-run"):
         helper.write_text("#!/bin/sh\nexit 0\n")
         helper.chmod(0o755)
 
@@ -224,7 +224,13 @@ def setup_installer_sandbox(work: Path, installer_text: str) -> tuple[str, str, 
     for label in LABELS:
         interval = 14400 if "findings-" in label else 86400
         (daemons / f"{label}.plist").write_bytes(
-            plistlib.dumps({"Label": label, "StartInterval": interval})
+            plistlib.dumps(
+                {
+                    "Label": label,
+                    "StartInterval": interval,
+                    "ProgramArguments": ["./local/libexec/bumblebee/bumblebee-run"],
+                }
+            )
         )
         (work / "loaded").mkdir(exist_ok=True)
         (work / "loaded" / label).touch()
@@ -250,8 +256,9 @@ def setup_installer_sandbox(work: Path, installer_text: str) -> tuple[str, str, 
         installer_text,
         {
             "/var/db/bumblebee": "./db",
-            "/usr/local/libexec/bumblebee": "./stage",
             "/usr/local/bin/bumblebee-run": "./run",
+            "/usr/local": "./local",
+            "STAGE_UID = 0": f"STAGE_UID = {os.getuid()}",
             "/var/log/bumblebee": "./logs",
             "/Library/LaunchDaemons": "./daemons",
             "/Library/Managed Preferences": "./preferences",
@@ -287,16 +294,68 @@ class InstallerIdempotencyAndBootout(unittest.TestCase):
         assert built.returncode == 0, built.stderr.decode()
         cls.built_installer = built.stdout.decode()
 
+    def test_stage_requires_managed_directories(self):
+        for state in ("owner", "link", "group", "world"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as temp:
+                work = Path(temp)
+                script, _, _ = setup_installer_sandbox(work, self.built_installer)
+                parent = work / "local/libexec"
+                if state == "owner":
+                    script = script.replace(f"STAGE_UID = {os.getuid()}", "STAGE_UID = -1")
+                elif state == "link":
+                    parent.rename(work / "other")
+                    parent.symlink_to(work / "other", target_is_directory=True)
+                else:
+                    (parent / "bumblebee").chmod(0o775 if state == "group" else 0o757)
+                result = run_sh(work, script)
+                self.assertNotEqual(result.returncode, 0, result.stderr)
+                self.assertIn("local", result.stderr)
+                self.assertFalse((work / "db/env").exists())
+                self.assertFalse((work / "launchctl.log").exists())
+
+    def test_upgrade_publishes_helpers_and_switches_all_jobs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            script, _, _ = setup_installer_sandbox(work, self.built_installer)
+            stage = work / "local/libexec/bumblebee"
+            (stage / "bumblebee-run").rename(work / "run")
+            (work / "db/install.version").write_text("previous\n")
+            for label in LABELS:
+                plist = work / "daemons" / f"{label}.plist"
+                doc = plistlib.loads(plist.read_bytes())
+                doc["ProgramArguments"] = ["./run"]
+                plist.write_bytes(plistlib.dumps(doc))
+            target = work / "original"
+            target.write_text("original")
+            target.chmod(0o755)
+            for name in ("catalog-select.py", "loki-push.py", "bumblebee-run"):
+                (stage / name).unlink(missing_ok=True)
+                (stage / name).symlink_to(target)
+            result = run_sh(work, script)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(target.read_text(), "original")
+            self.assertFalse((work / "run").exists())
+            for name in ("catalog-select.py", "loki-push.py", "bumblebee-run"):
+                self.assertFalse((stage / name).is_symlink())
+                self.assertTrue(os.access(stage / name, os.X_OK))
+            for label in LABELS:
+                doc = plistlib.loads((work / "daemons" / f"{label}.plist").read_bytes())
+                self.assertEqual(
+                    doc["ProgramArguments"][0], "./local/libexec/bumblebee/bumblebee-run"
+                )
+            self.assertIn("bootstrap system", (work / "launchctl.log").read_text())
+
     def test_idempotency_gate_repairs_missing_helpers_and_interval_drift(self):
         # 1. Missing helper script must not short-circuit.
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             script, _, _ = setup_installer_sandbox(work, self.built_installer)
-            (work / "run").unlink()
+            wrapper = work / "local/libexec/bumblebee/bumblebee-run"
+            wrapper.unlink()
             res = run_sh(work, script)
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertTrue((work / "run").is_file())
-            self.assertTrue(os.access(work / "run", os.X_OK))
+            self.assertTrue(wrapper.is_file())
+            self.assertTrue(os.access(wrapper, os.X_OK))
             self.assertIn("bootstrap system", (work / "launchctl.log").read_text())
 
         # 2. Managed preference StartInterval drift must update findings plists.
@@ -368,6 +427,8 @@ class InstallerIdempotencyAndBootout(unittest.TestCase):
             "/Library/LaunchDaemons": "./daemons",
             "$(id -u)": "0",
             "/bin/launchctl": "./launchctl",
+            "/usr/bin/pgrep": "false",
+            "/usr/bin/pkill": "false",
         }
         uninstall_script = rewrite_paths(uninstall_raw, replacements)
 
@@ -376,6 +437,7 @@ class InstallerIdempotencyAndBootout(unittest.TestCase):
             (work / "stage/bin").mkdir(parents=True)
             (work / "stage/bin/bumblebee").write_text("bin\n")
             (work / "run").write_text("run\n")
+            (work / "stage/bumblebee-run").write_text("run\n")
             (work / "db").mkdir()
             (work / "db/install.version").write_text("v1\n")
             (work / "db/env").write_text("LOKI_URL=https://fixture.invalid/push\n")
@@ -406,6 +468,7 @@ class InstallerIdempotencyAndBootout(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertFalse((work / "db").exists())
             self.assertFalse((work / "stage").exists())
+            self.assertFalse((work / "run").exists())
 
         # 3. Asynchronous bootout -> print succeeds once then fails -> clean uninstall.
         with tempfile.TemporaryDirectory() as temp:
