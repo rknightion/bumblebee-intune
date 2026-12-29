@@ -105,14 +105,22 @@ telemetry so [version skew is visible](silent-failures.md#alert-coverage-silentl
 
 ## Layout on disk
 
+The installer checks each directory from `/usr/local` down to the scanner's `bin` directory.
+Each must be a real directory owned by root, without group or world write permission. If the
+installer stops, check the path in its error message before retrying. It creates missing directories.
+
+The installer publishes each helper by renaming a temporary file in the staging directory. After
+reloading the daemons it removes the old wrapper from `/usr/local/bin`. The scanner path and build
+stay the same, so this migration needs no change to the Full Disk Access profile.
+
 ```
 /usr/local/libexec/bumblebee/
     bin/bumblebee               the pinned binary, root:wheel 0755
     threat_intel/               curated catalogs shipped in the tarball
     catalog-select.py           schema-coherent catalog assembly
     loki-push.py                NDJSON shipper
+    bumblebee-run               the wrapper the daemons invoke
     .bumblebee.version
-/usr/local/bin/bumblebee-run    the wrapper the daemons invoke
 /var/db/bumblebee/              0700  env file, catalogs, summaries, probe
     env                         0600  endpoint URL and catalog settings
     loki-token                  separately provisioned; see Telemetry

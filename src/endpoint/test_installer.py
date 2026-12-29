@@ -23,8 +23,8 @@ LEGACY_LABELS = (
     "com.bumblebee.project",
 )
 PAYLOADS = {
-    b'/bin/cat > "$CAT_SELECT_PY"': "catalog-select.py",
-    b'/bin/cat > "$RUN"': "bumblebee-run.sh",
+    b'stage_helper "$CAT_SELECT_PY" /bin/cat': "catalog-select.py",
+    b'stage_helper "$RUN" /bin/cat': "bumblebee-run.sh",
     b"/bin/cat": "loki-push.py",
 }
 
@@ -209,7 +209,8 @@ def setup_installer_sandbox(work: Path, installer_text: str) -> tuple[str, str, 
     (db / "install.version").write_text(f"{install_ver}\n")
 
     stage = work / "local/libexec/bumblebee"
-    (stage / "bin").mkdir(parents=True)
+    for directory in (work / "local", work / "local/libexec", stage, stage / "bin"):
+        directory.mkdir(mode=0o755)
     binary = stage / "bin/bumblebee"
     binary.write_text("#!/bin/sh\nexit 0\n")
     binary.chmod(0o755)
