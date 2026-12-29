@@ -69,16 +69,15 @@ Run the checkout utilities from the repository root with `uv`. This uses the loc
 project on the admin workstation. It does not change the Python used by the managed Mac.
 
 ```sh
-uv run --locked python src/grafana/alert-rules.py          # dry run, prints the diff
-uv run --locked python src/grafana/alert-rules.py --apply
+uv run --locked python src/grafana/alert-rules.py --context '<your-gcx-context>'  # dry run
+uv run --locked python src/grafana/alert-rules.py --context '<your-gcx-context>' --apply
 uv run --locked python src/grafana/check-tier-consistency.py --dashboard /path/to/dash.json
 ```
 
 !!! warning "Treat a failed rule push as a build failure"
 
-    A reconciler can print a clean diff for every rule and then fail to apply some of them. If yours
-    reports a partial push, the live rules have drifted from the code that claims to own them - and
-    it stays that way silently.
+    The reconciler can print a plan for every rule and then fail to apply some of them. If it
+    reports a partial push, the live rules can differ from the rules in this checkout.
 
 ## Reading order
 

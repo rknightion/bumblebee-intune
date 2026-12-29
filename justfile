@@ -69,11 +69,25 @@ lint:
 typecheck:
     uv run --locked ty check src
 
-# run the endpoint unit test suite; filter narrows to test_<filter>*.py
+# run the endpoint and Grafana unit tests; filter narrows to test_<filter>*.py
 [group('check')]
 [no-exit-message]
+[positional-arguments]
+[script('uv', 'run', '--locked', 'python')]
 test filter="":
-    uv run --locked python -m unittest discover -s src/endpoint -p 'test_{{ filter }}*.py'
+    import sys
+    import unittest
+
+    pattern = f"test_{sys.argv[1]}*.py"
+    suite = unittest.TestSuite(
+        unittest.TestLoader().discover(directory, pattern=pattern)
+        for directory in ("src/endpoint", "src/grafana")
+    )
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if not result.wasSuccessful():
+        sys.exit(1)
+    if not result.testsRun and not result.skipped:
+        sys.exit(5)
 
 # validate docs.toml nav matches docs/*.md -- mirrors the hub's strict build
 [group('check')]
@@ -132,16 +146,16 @@ check: tier-check fmt-check lint typecheck test docs-check
 tier-check *args:
     uv run --locked python src/grafana/check-tier-consistency.py {{ args }}
 
-# dry-run diff of Grafana alert rules against the deployed state (gcx auth required; pass --context)
+# preview Grafana alert rules without pushing them (gcx auth required)
 [group('infra')]
 alerts-plan context:
-    uv run --locked python src/grafana/alert-rules.py --context {{ context }}
+    uv run --locked python src/grafana/alert-rules.py --context {{ quote(context) }}
 
 # apply Grafana alert rule changes -- mutates the Bumblebee Alerts folder (gcx auth required)
 [confirm('apply Grafana alert rule changes now?')]
 [group('infra')]
 alerts-apply context:
-    uv run --locked python src/grafana/alert-rules.py --context {{ context }} --apply
+    uv run --locked python src/grafana/alert-rules.py --context {{ quote(context) }} --apply
 
 # show current Full Disk Access PPPC profile status via Microsoft Graph (creds required)
 [group('infra')]

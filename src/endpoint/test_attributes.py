@@ -76,6 +76,34 @@ class AttributeScripts(unittest.TestCase):
             self.assertIn("status=complete", out_missing_marker)
             self.assertIn("version=?", out_missing_marker)
 
+    def test_scan_summary_degraded_status(self):
+        complete = {"status": "complete", "catalog_effective": 1, "findings_emitted": 0}
+        no_catalog = {**complete, "catalog_effective": 0}
+        error = {**no_catalog, "status": "error"}
+        cases = (
+            ("all unreadable", ("{",), "parse_error", "parse_error", 1),
+            ("mixed", ("{", complete), "degraded", "clean_partial", 1),
+            ("non-object only", ([],), "parse_error", "parse_error", 1),
+            ("non-object and clean", ([], complete), "degraded", "clean_partial", 1),
+            ("no catalog", (no_catalog, complete), "degraded", "clean_partial", 0),
+            ("upstream error", (error, "{", {"findings_emitted": 0}), "error", "clean_partial", 1),
+        )
+        for label, summaries, status, exposure, unreadable in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as temp:
+                work = Path(temp)
+                summary = work / "db" / "summary"
+                summary.mkdir(parents=True)
+                for index, record in enumerate(summaries):
+                    text = record if isinstance(record, str) else json.dumps(record)
+                    (summary / f"findings_fixture{index}.json").write_text(text)
+
+                self.assertEqual(self.run_attribute(EXPOSURE_SCRIPT, work), exposure)
+                out = self.run_attribute(SCAN_SUMMARY_SCRIPT, work)
+                fields = dict(part.split("=", 1) for part in out.split())
+                self.assertEqual(fields["status"], status)
+                self.assertEqual(fields["unreadable"], str(unreadable))
+                self.assertEqual(fields["profiles"], str(len(summaries)))
+
     def test_exposure_keeps_existing_token_vocabulary(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
