@@ -48,8 +48,13 @@ acceptable default when you cannot explain the mismatch.
 Step 5 catches the case a checksum cannot: an architecture mismatch, a missing dynamic library, a
 binary that is fine but unrunnable here.
 
-A **failed download**, by contrast, exits 0 and keeps the existing staged binary. A flaky network is
-not a reason to leave a fleet unscanned, and the next cycle retries.
+If the **download fails**, the installer exits 0 only if it can keep a protected staged binary
+that still runs, even if that binary is an older version. It leaves the daemon configuration
+unchanged and retries the download next cycle. Without a usable staged binary, it logs the
+failure and exits 1.
+
+If `/usr/bin/python3` is missing, the installer uses the same exit codes and does not change the
+daemon configuration. Install the Xcode Command Line Tools before retrying.
 
 ## Upgrades are the same code path
 
