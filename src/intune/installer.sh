@@ -50,7 +50,7 @@
 # throughput target.
 set -eu
 
-INSTALL_VERSION="2026-12-29-staged-wrapper-009"
+INSTALL_VERSION="2026-12-29-staged-wrapper-010"
 
 # --- pinned scanner release ---------------------------------------------
 # Bump these three together. SHA256s come from the release's checksums.txt:
@@ -144,12 +144,33 @@ loki_push_source() {
 PYTHON_EOF_BUMBLEBEE_LOKIPUSH
 }
 
+# Check the existing stage without Python before running a binary as root.
+# find does not follow symlinks by default; -prune limits each check to one path.
+root_protected_path() {
+  [ -n "$(/usr/bin/find "$1" -prune -type "$2" -uid 0 ! -perm -020 ! -perm -002 -print 2>/dev/null)" ]
+}
+
+exit_with_staged_fallback() {
+  stage_parent=${STAGE_DIR%/*}
+  if root_protected_path "${stage_parent%/*}" d &&
+     root_protected_path "$stage_parent" d &&
+     root_protected_path "$STAGE_DIR" d &&
+     root_protected_path "$STAGE_DIR/bin" d &&
+     root_protected_path "$STAGED_BIN" f && [ -x "$STAGED_BIN" ] &&
+     "$STAGED_BIN" version >/dev/null 2>&1; then
+    log "WARN: $1; keeping the existing staged binary"
+    exit 0
+  fi
+  log "ERROR: $1; no usable staged binary"
+  exit 1
+}
+
 # --- preflight ---
 if [ "$(id -u)" -ne 0 ]; then
   log "ERROR: must run as root (got uid=$(id -u))"; exit 1
 fi
 if ! command -v /usr/bin/python3 >/dev/null 2>&1; then
-  log "WARN: /usr/bin/python3 not found; install Xcode CLT. Skipping."; exit 0
+  exit_with_staged_fallback "/usr/bin/python3 not found; install Xcode Command Line Tools"
 fi
 loki_push_source | /usr/bin/python3 -I - --check-token-file "$LOKI_TOKEN_FILE"
 
@@ -204,8 +225,7 @@ if [ "$need_install" -eq 1 ]; then
 
   log "downloading $TARBALL"
   if ! /usr/bin/curl -fsSL --max-time 180 "$URL" -o "$WORK/$TARBALL"; then
-    log "ERROR: download failed; keeping any existing staged binary, will retry next cycle"
-    exit 0
+    exit_with_staged_fallback "download failed; will retry next cycle"
   fi
 
   ACTUAL_SHA="$(/usr/bin/shasum -a 256 "$WORK/$TARBALL" | /usr/bin/awk '{print $1}')"
@@ -255,7 +275,7 @@ fi
 
 # --- if no usable binary, don't bootstrap daemons ---
 if [ ! -x "$STAGED_BIN" ]; then
-  log "WARN: no bumblebee binary staged yet; skipping daemon load, will retry"; exit 0
+  log "ERROR: no usable staged binary; skipping daemon load, will retry"; exit 1
 fi
 
 # --- env file (Loki endpoint and catalog URLs) ---
@@ -418,7 +438,11 @@ for l in $OLD_LABELS; do
 done
 for l in $LABELS; do
   if bootout_label "$l"; then
-    /bin/launchctl bootstrap system "$DAEMON_DIR/$l.plist"
+    /bin/launchctl bootstrap system "$DAEMON_DIR/$l.plist" || {
+      status=$?
+      log "ERROR: launchctl bootstrap failed for $l; leaving install incomplete"
+      exit "$status"
+    }
     log "loaded $l"
   else
     log "ERROR: daemon $l is still loaded after bootout"
