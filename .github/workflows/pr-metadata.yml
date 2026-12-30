@@ -21,7 +21,12 @@ jobs:
     uses: rknightion/.github/.github/workflows/pr-metadata.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
     with:
       runs-on: ubuntu-latest
-      harden: true
+      skip-docs-only-lint: true
+      skip-actionlint-without-workflow-changes: true
+      check-privacy: true
+      check-actionlint: true
+      check-zizmor: true
+      check-dependency-review: true
 
   # A pull request that closes an issue shows evidence for each of its acceptance criteria. Checks
   # only pull requests with a closing keyword (enforce-all-prs: false), because this repository takes
